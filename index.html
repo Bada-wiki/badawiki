@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>바다위키:대문 - 바다위키</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <header class="navbar">
+    <div class="navbar-inner">
+      <div class="nav-left">
+        <a class="brand-link" href="#/w/바다위키:대문" data-nav="바다위키:대문">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="7" cy="6" r="2.2" stroke="white" stroke-width="1.8"/>
+            <circle cx="17" cy="6" r="2.2" stroke="white" stroke-width="1.8"/>
+            <circle cx="12" cy="18" r="2.2" stroke="white" stroke-width="1.8"/>
+            <path d="M8.5 7.7L12 12.5M15.5 7.7L12 12.5M12 12.5V15.8" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span>바다위키</span>
+        </a>
+        <button class="nav-item-btn" id="navRecentChangesBtn" title="최근 변경">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="nav-label">최근 변경</span>
+        </button>
+        <button class="nav-item-btn" id="navRecentDiscussBtn" title="최근 토론">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="nav-label">최근 토론</span>
+        </button>
+        <div class="nav-dropdown-wrap">
+          <button class="nav-item-btn" id="specialMenuToggle" title="특수 기능">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            <span class="nav-label">특수 기능 ▾</span>
+          </button>
+          <div class="dropdown-menu" id="specialDropdown">
+            <button class="dropdown-item" data-special="needed">작성이 필요한 문서</button>
+            <button class="dropdown-item" data-special="orphaned">고립된 문서</button>
+            <button class="dropdown-item" data-special="uncategorized">분류가 되지 않은 문서</button>
+            <button class="dropdown-item" data-special="old">편집된 지 오래된 문서</button>
+            <button class="dropdown-item" data-special="short">내용이 짧은 문서</button>
+            <button class="dropdown-item" data-special="long">내용이 긴 문서</button>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" data-special="random">RandomPage (20개)</button>
+            <button class="dropdown-item" data-special="categories">분류 목록</button>
+            <button class="dropdown-item" data-special="license">라이선스 및 통계</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-right">
+        <button class="shuffle-btn" id="randomDocBtn" title="임의의 문서로 이동">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+        </button>
+        <div class="search-box-wrap">
+          <input class="search-input" id="globalSearchInput" type="text" placeholder="여기에서 검색" autocomplete="off" />
+          <button class="search-icon-btn" id="globalSearchBtn" title="검색">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+          </button>
+          <button class="search-icon-btn" id="globalGoBtn" title="문서로 바로 이동">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+          </button>
+          <div class="autocomplete-list" id="autocompleteList"></div>
+        </div>
+
+        <div class="nav-dropdown-wrap">
+          <button class="nav-user-btn" id="userMenuToggle" title="계정 및 설정">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"/></svg>
+          </button>
+          <div class="dropdown-menu right" id="userDropdown">
+            <div style="padding:7px 14px;font-size:12.5px;color:var(--text-muted);" id="userStatusLabel"></div>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" id="openLoginModalBtn">로그인 / 닉네임 변경</button>
+            <button class="dropdown-item" id="openSettingsModalBtn">환경설정 (다크모드 · 스킨)</button>
+            <button class="dropdown-item" id="quickThemeCycleBtn">테마 빠른 전환</button>
+            <div class="dropdown-divider"></div>
+            <button class="dropdown-item" id="viewFavoritesBtn">내 즐겨찾기 문서</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="page-container">
+    <main class="main-card" id="mainCard"></main>
+
+    <aside class="sidebar">
+      <div class="side-card trending-card" id="trendingCard">
+        <div class="side-card-head">
+          <span class="side-card-head-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21V9h8v12M3 21v-6h5M16 21v-9h5"/></svg>
+            실시간 검색어
+          </span>
+        </div>
+        <div class="trending-ticker" id="trendingTicker"></div>
+        <div class="trending-dropdown" id="trendingDropdown"></div>
+      </div>
+
+      <div class="side-card">
+        <div class="side-card-head">
+          <span class="side-card-head-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            최근 변경
+          </span>
+          <a href="#/RecentChanges" id="sideRecentMore" style="color:var(--text-muted);font-size:15px;font-weight:700;">&gt;</a>
+        </div>
+        <div class="recent-list" id="sideRecentList"></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Floating Scroll Controls -->
+  <div class="floating-scroll">
+    <button id="scrollTopBtn" title="맨 위로">↑</button>
+    <button id="scrollBottomBtn" title="맨 아래로">↓</button>
+  </div>
+
+  <!-- Footnote Popover -->
+  <div class="footnote-popover" id="footnotePopover"></div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="appModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <span id="modalTitle">알림</span>
+        <button id="modalCloseBtn" style="background:none;border:0;color:#fff;font-size:18px;line-height:1;">×</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
