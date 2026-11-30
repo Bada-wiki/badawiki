@@ -6,7 +6,7 @@
     nowStr,
     escapeHtml,
     byteLen,
-    renderDramaInfobox,
+    renderInfoboxForContent,
     renderCustomBlock,
     createInitialState
   } = window.BADAWIKI_DATA;
@@ -42,7 +42,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.docs && parsed.docs["바다위키:대문"]) {
+        if (parsed && parsed.docs && parsed.docs["NewJeans"]) {
           return parsed;
         }
       }
@@ -130,7 +130,7 @@
     const footnotes = [];
     const namedFootnotes = {};
     const toc = [];
-    const hasInfobox = rawContent.includes("{{{#!drama_infobox}}}");
+    const hasInfobox = rawContent.includes("{{{#!newjeans_infobox}}}") || rawContent.includes("{{{#!drama_infobox}}}") || /\{\{\{#!member_infobox_[a-z]+\}\}\}/.test(rawContent);
 
     const blocks = [];
     let working = rawContent.replace(/\[\[분류:[^\]]+\]\]\n?/g, "");
@@ -215,7 +215,8 @@
         if (bm) {
           const blk = blocks[Number(bm[1])];
           if (blk.type === "custom") {
-            if (!(blk.token === "drama_infobox" && toc.length === 0)) {
+            const isInfoboxToken = blk.token === "drama_infobox" || blk.token === "newjeans_infobox" || blk.token.startsWith("member_infobox_");
+            if (!(isInfoboxToken && toc.length === 0)) {
               html += renderCustomBlock(blk.token);
             }
           } else if (blk.type === "folding") {
@@ -534,7 +535,7 @@
     const splitSection = (parsed.toc.length > 0 || parsed.hasInfobox)
       ? `<div class="article-top-split">
           ${tocHtml}
-          ${parsed.hasInfobox ? renderDramaInfobox() : ""}
+          ${parsed.hasInfobox ? renderInfoboxForContent(content) : ""}
         </div>`
       : "";
 
@@ -980,7 +981,8 @@
     const matches = [];
     for (const [title, doc] of Object.entries(state.docs)) {
       const text = getLatestRev(doc).content;
-      if (title.toLowerCase().includes(q.toLowerCase()) || text.toLowerCase().includes(q.toLowerCase())) {
+      const aliasHit = (doc.aliases || []).some((a) => a.toLowerCase().includes(q.toLowerCase()));
+      if (title.toLowerCase().includes(q.toLowerCase()) || aliasHit || text.toLowerCase().includes(q.toLowerCase())) {
         const snippet = text.replace(/\{\{\{#![^\}]+\}\}\}/g, "").replace(/\[\[분류:[^\]]+\]\]/g, "").trim().slice(0, 140);
         matches.push({ title, snippet, updatedAt: doc.updatedAt });
       }
@@ -1158,7 +1160,7 @@
         state = loadState();
         applyTheme();
         renderSidebar();
-        openDoc("바다위키:대문");
+        openDoc("NewJeans");
       };
       return;
     }
@@ -1228,7 +1230,7 @@
   }
 
   function route() {
-    const rawHash = window.location.hash || "#/w/" + encodeURIComponent("바다위키:대문");
+    const rawHash = window.location.hash || "#/w/" + encodeURIComponent("NewJeans");
     const [pathPart, queryPart] = rawHash.slice(1).split("?");
     const query = new URLSearchParams(queryPart || "");
 
@@ -1240,7 +1242,7 @@
     if (pathPart === "/Search") return renderSearchView(query);
     if (pathPart.startsWith("/Special:")) return renderSpecialPage(pathPart.slice(9), query);
 
-    const title = pathPart.startsWith("/w/") ? decodeURIComponent(pathPart.slice(3)) : "바다위키:대문";
+    const title = pathPart.startsWith("/w/") ? decodeURIComponent(pathPart.slice(3)) : "NewJeans";
     const view = query.get("view") || "view";
     if (view === "edit") return renderEditView(title, query);
     if (view === "history") return renderHistoryView(title);
@@ -1363,14 +1365,25 @@
   const searchInput = document.getElementById("globalSearchInput");
   const acList = document.getElementById("autocompleteList");
 
+  function findExactOrAliasDoc(q) {
+    if (state.docs[q]) return q;
+    const lower = q.toLowerCase();
+    for (const [title, doc] of Object.entries(state.docs)) {
+      if (title.toLowerCase() === lower) return title;
+      if ((doc.aliases || []).some((a) => a.toLowerCase() === lower)) return title;
+    }
+    return null;
+  }
+
   function updateAutocomplete() {
     const q = searchInput.value.trim().toLowerCase();
     if (!q) {
       acList.classList.remove("open");
       return;
     }
-    const matched = Object.keys(state.docs)
-      .filter((t) => t.toLowerCase().includes(q))
+    const matched = Object.entries(state.docs)
+      .filter(([t, doc]) => t.toLowerCase().includes(q) || (doc.aliases || []).some((a) => a.toLowerCase().includes(q)))
+      .map(([t]) => t)
       .slice(0, 8);
     if (!matched.length) {
       acList.classList.remove("open");
@@ -1393,7 +1406,8 @@
       const q = searchInput.value.trim();
       if (!q) return;
       recordSearch(q);
-      if (state.docs[q]) openDoc(q);
+      const hit = findExactOrAliasDoc(q);
+      if (hit) openDoc(hit);
       else navigateTo(`#/Search?q=${encodeURIComponent(q)}`);
     }
   });
@@ -1416,7 +1430,7 @@
     const q = searchInput.value.trim();
     if (!q) return;
     recordSearch(q);
-    openDoc(q);
+    openDoc(findExactOrAliasDoc(q) || q);
   };
 
   document.getElementById("openLoginModalBtn").onclick = () => {

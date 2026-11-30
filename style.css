@@ -15,6 +15,13 @@
   --brand: #00a495;
   --brand-dark: #008275;
   --brand-soft: #e6f6f4;
+  --nj-primary: #0b0c10;
+  --nj-primary-dark: #000000;
+  --nj-soft: #16171f;
+  --nj-soft-text: #efe5f6;
+  --nj-th: #12131a;
+  --nj-th-text: #ebe1f4;
+  --nj-holo: linear-gradient(105deg, #9db4eb 0%, #cfd8fa 24%, #e8dcc0 52%, #e4a7d0 78%, #b6a3f0 100%);
   --link: #0275d8;
   --link-red: #d9534f;
   --link-ext-bg: #2e8b57;
@@ -45,6 +52,13 @@ html[data-theme="dark"] {
   --brand: #00897b;
   --brand-dark: #00695c;
   --brand-soft: #173431;
+  --nj-primary: #0b0c10;
+  --nj-primary-dark: #000000;
+  --nj-soft: #16171f;
+  --nj-soft-text: #efe5f6;
+  --nj-th: #13141c;
+  --nj-th-text: #ebe1f4;
+  --nj-holo: linear-gradient(105deg, #9db4eb 0%, #cfd8fa 24%, #e8dcc0 52%, #e4a7d0 78%, #b6a3f0 100%);
   --link: #e8833a;
   --link-red: #ff6b6b;
   --link-ext-bg: #388e3c;
@@ -74,6 +88,13 @@ html[data-theme="black"] {
   --brand: #008275;
   --brand-dark: #005f56;
   --brand-soft: #0f2926;
+  --nj-primary: #08090c;
+  --nj-primary-dark: #000000;
+  --nj-soft: #12131a;
+  --nj-soft-text: #efe5f6;
+  --nj-th: #101118;
+  --nj-th-text: #ebe1f4;
+  --nj-holo: linear-gradient(105deg, #9db4eb 0%, #cfd8fa 24%, #e8dcc0 52%, #e4a7d0 78%, #b6a3f0 100%);
   --link: #e8833a;
   --link-red: #ff6b6b;
   --link-ext-bg: #388e3c;
@@ -1258,6 +1279,217 @@ table.wiki-table th { background: var(--bg-subtle); font-weight: 700; }
 }
 .modal-body { padding: 16px; font-size: 13.5px; }
 
+/* NewJeans Black & Holographic Chrome Theme Components */
+.nj-holo-text {
+  background: var(--nj-holo);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 800;
+}
+.nj-logo-img {
+  height: 36px;
+  width: auto;
+  display: inline-block;
+  vertical-align: middle;
+  object-fit: contain;
+}
+.nj-navbox {
+  border: 2px solid var(--nj-primary);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 14px;
+  background: var(--bg-card);
+  font-size: 13px;
+  box-shadow: var(--shadow-sm);
+}
+.nj-navbox-head {
+  background: #000000;
+  color: var(--nj-soft-text);
+  padding: 7px 14px;
+  font-size: 15px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-bottom: 1px solid #2b2d38;
+}
+.nj-navbox-toggle {
+  text-align: center;
+  padding: 5px 10px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  background: var(--nj-soft);
+  color: var(--nj-soft-text);
+  border-bottom: 1px solid #2b2d38;
+}
+.nj-navbox-toggle:hover { background: #222430; }
+.nj-navbox-body {
+  display: none;
+}
+.nj-navbox-body.open { display: block; }
+.nj-navbox-grid {
+  width: 100%;
+  border-collapse: collapse;
+}
+.nj-navbox-grid th, .nj-navbox-grid td {
+  border: 1px solid var(--border-main);
+  padding: 6px 10px;
+}
+.nj-navbox-grid th {
+  width: 105px;
+  background: var(--nj-th);
+  color: var(--nj-th-text);
+  text-align: center;
+  font-weight: 700;
+}
+
+.nj-infobox {
+  width: 390px;
+  max-width: 100%;
+  border: 2px solid var(--nj-primary);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-card);
+  font-size: 13px;
+  margin-left: auto;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-sm);
+}
+.nj-infobox-head {
+  background: #000000;
+  color: var(--nj-soft-text);
+  text-align: center;
+  padding: 10px 12px 9px;
+  line-height: 1.35;
+  border-bottom: 2px solid transparent;
+  border-image: var(--nj-holo) 1;
+}
+.nj-infobox-photo-wrap {
+  width: 100%;
+  background: #000000;
+  border-bottom: 1px solid var(--border-main);
+}
+.nj-infobox-photo {
+  width: 100%;
+  display: block;
+  object-fit: cover;
+  max-height: 310px;
+}
+.nj-photo-caption {
+  background: var(--nj-soft);
+  color: var(--nj-soft-text);
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-top: 1px solid #262834;
+}
+.nj-infobox-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.nj-infobox-table th, .nj-infobox-table td {
+  border: 1px solid var(--border-main);
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+.nj-infobox-table th {
+  width: 92px;
+  background: var(--nj-th);
+  color: var(--nj-th-text);
+  text-align: center;
+  font-weight: 700;
+}
+.nj-infobox-table td {
+  text-align: left;
+}
+.nj-member-banner {
+  padding: 18px 14px;
+  text-align: center;
+  color: var(--nj-soft-text);
+  background: #000000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 2px solid transparent;
+  border-image: var(--nj-holo) 1;
+}
+.nj-member-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: #14151d;
+  border: 2px solid #9db4eb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+}
+
+.nj-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 16px;
+  font-size: 13.5px;
+}
+.nj-data-table th, .nj-data-table td {
+  border: 1px solid var(--border-main);
+  padding: 7px 10px;
+  vertical-align: middle;
+}
+.nj-data-table thead th {
+  background: #0c0d12;
+  color: var(--nj-th-text);
+  text-align: center;
+  font-weight: 700;
+  border-bottom: 2px solid #9db4eb;
+}
+.nj-member-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.nj-member-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.nj-former-tag {
+  display: inline-block;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-main);
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+.nj-album-cover-cell {
+  width: 64px;
+  padding: 4px !important;
+  text-align: center;
+}
+.nj-type-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e8dcc0;
+  background: #111218;
+  border: 1px solid #9db4eb;
+}
+.nj-type-pill.collab { background: #141d19; color: #b7e4c7; border-color: #52b788; }
+.nj-type-pill.ost { background: #181424; color: #e4a7d0; border-color: #b6a3f0; }
+.nj-type-pill.jp { background: #21131b; color: #f3c1df; border-color: #e4a7d0; }
+
 /* Responsive */
 @media (max-width: 1024px) {
   .page-container {
@@ -1270,7 +1502,7 @@ table.wiki-table th { background: var(--bg-subtle); font-weight: 700; }
   .article-top-split {
     flex-direction: column;
   }
-  .infobox {
+  .infobox, .nj-infobox {
     margin-left: 0;
     width: 100%;
   }
