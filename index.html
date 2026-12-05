@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NewJeans - 바다위키</title>
+  <title>IVE - 바다위키</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,14 +11,14 @@
   <header class="navbar">
     <div class="navbar-inner">
       <div class="nav-left">
-        <a class="brand-link" href="#/w/바다위키:대문" data-nav="바다위키:대문">
+        <a class="brand-link" id="brandHomeLink" href="#/w/IVE" data-nav="IVE">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle cx="7" cy="6" r="2.2" stroke="white" stroke-width="1.8"/>
             <circle cx="17" cy="6" r="2.2" stroke="white" stroke-width="1.8"/>
             <circle cx="12" cy="18" r="2.2" stroke="white" stroke-width="1.8"/>
             <path d="M8.5 7.7L12 12.5M15.5 7.7L12 12.5M12 12.5V15.8" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
-          <span>바다위키</span>
+          <span id="brandTitleText">바다위키</span>
         </a>
         <button class="nav-item-btn" id="navRecentChangesBtn" title="최근 변경">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -75,6 +75,7 @@
             <button class="dropdown-item" id="quickThemeCycleBtn">테마 빠른 전환</button>
             <div class="dropdown-divider"></div>
             <button class="dropdown-item" id="viewFavoritesBtn">내 즐겨찾기 문서</button>
+            <button class="dropdown-item" id="adminLockBtn" style="display:none;">🔒 관리자 인증 해제</button>
           </div>
         </div>
       </div>
@@ -90,7 +91,7 @@
         <div class="side-card-head">
           <span class="side-card-head-left">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21V9h8v12M3 21v-6h5M16 21v-9h5"/></svg>
-            실시간 검색어
+            <span id="sideTrendingTitle">실시간 검색어</span>
           </span>
         </div>
         <div class="trending-ticker" id="trendingTicker"></div>
@@ -101,7 +102,7 @@
         <div class="side-card-head">
           <span class="side-card-head-left">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            최근 변경
+            <span id="sideRecentTitle">최근 변경</span>
           </span>
           <a href="#/RecentChanges" id="sideRecentMore" style="color:var(--text-muted);font-size:15px;font-weight:700;">&gt;</a>
         </div>
@@ -130,6 +131,11 @@
     </div>
   </div>
 
+  <!-- Save Toast -->
+  <div class="save-toast" id="saveToast" role="status" aria-live="polite"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="data.js"></script>
   <script src="script.js"></script>
 </body>
