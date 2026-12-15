@@ -18,13 +18,19 @@ const MIME_TYPES = {
   ".ico": "image/x-icon"
 };
 
+const NO_CACHE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  "Pragma": "no-cache",
+  "Expires": "0"
+};
+
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || "/").split("?")[0];
   const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
   const filePath = path.resolve(ROOT, relPath);
 
   if (!filePath.startsWith(ROOT + path.sep) && filePath !== path.join(ROOT, "index.html")) {
-    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", ...NO_CACHE_HEADERS });
     res.end("Forbidden");
     return;
   }
@@ -34,18 +40,18 @@ const server = http.createServer((req, res) => {
       // Fallback to index.html for unknown routes
       fs.readFile(path.join(ROOT, "index.html"), (idxErr, idxData) => {
         if (idxErr) {
-          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...NO_CACHE_HEADERS });
           res.end("Not Found");
           return;
         }
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...NO_CACHE_HEADERS });
         res.end(idxData);
       });
       return;
     }
 
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream", ...NO_CACHE_HEADERS });
     res.end(data);
   });
 });

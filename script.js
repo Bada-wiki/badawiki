@@ -18,7 +18,7 @@
   const firebaseConfig = {
     apiKey: "AIzaSyDolhGHduacAOjNaVvvzmWM8YK-UTrLqFs",
     authDomain: "badawiki-2bc38.firebaseapp.com",
-    databaseURL: "https://badawiki-2bc38-default-rtdb.firebaseio.com",
+    databaseURL: "https://badawiki-2bc38-default-rtdb.firebaseio.com/",
     projectId: "badawiki-2bc38",
     storageBucket: "badawiki-2bc38.firebasestorage.app",
     messagingSenderId: "18347266456",
@@ -29,18 +29,15 @@
   const ADMIN_PASSWORD = "0808";
   const ADMIN_SESSION_KEY = "badawiki_admin_auth_v1";
   const STARRED_KEY = "badawiki_starred_v1";
-  const META_COL = "badawiki_meta";
-  const META_DOC_ID = "global";
-  const DOCS_COL = "badawiki_docs";
-  const DISCUSS_COL = "badawiki_discussions";
+  const RTDB_ROOT = "badawiki";
 
-  let db = null;
+  let rtdb = null;
   try {
     if (window.firebase) {
       if (!window.firebase.apps.length) {
         window.firebase.initializeApp(firebaseConfig);
       }
-      db = window.firebase.firestore();
+      rtdb = window.firebase.database();
     }
   } catch (err) {
     console.error("Firebase 초기화 실패:", err);
@@ -55,7 +52,13 @@
   let modalCancelHandler = null;
 
   function docKey(title) {
-    return "doc_" + encodeURIComponent(String(title || ""));
+    return "doc_" + encodeURIComponent(String(title || "")).replace(/\./g, "%2E");
+  }
+
+  function toArray(val) {
+    if (Array.isArray(val)) return val.filter((x) => x !== null && x !== undefined);
+    if (val && typeof val === "object") return Object.values(val).filter((x) => x !== null && x !== undefined);
+    return [];
   }
 
   function isAdminAuthenticated() {
@@ -187,23 +190,23 @@
       return true;
     } catch (err) {
       if (!silent && typeof openModal === "function") {
-        openModal("로컬 캐시 용량 초과", "Firestore에는 저장되었으나 브라우저 로컬 캐시(localStorage) 용량을 초과했습니다.");
+        openModal("로컬 캐시 용량 초과", "Realtime Database에는 저장되었으나 브라우저 로컬 캐시(localStorage) 용량을 초과했습니다.");
       }
       return false;
     }
   }
 
-  function serializeDocForFirestore(doc) {
+  function serializeDocForRtdb(doc) {
     return {
       title: doc.title,
       acl: doc.acl || "all",
       stars: Number(doc.stars || 0),
       updatedAt: doc.updatedAt || nowStr(),
-      revisions: Array.isArray(doc.revisions) ? doc.revisions : []
+      revisions: toArray(doc.revisions)
     };
   }
 
-  function hydrateDocFromFirestore(data, starredSet) {
+  function hydrateDocFromRtdb(data, starredSet) {
     const title = data.title;
     return {
       title,
@@ -211,72 +214,75 @@
       stars: Number(data.stars || 0),
       starredByUser: starredSet.has(title),
       updatedAt: data.updatedAt || nowStr(),
-      revisions: Array.isArray(data.revisions) ? data.revisions : []
+      revisions: toArray(data.revisions)
     };
   }
 
-  async function saveDocToFirestore(doc, oldTitle = null) {
-    if (!db) throw new Error("Firestore가 연결되어 있지 않습니다.");
-    const payload = serializeDocForFirestore(doc);
-    await db.collection(DOCS_COL).doc(docKey(doc.title)).set(payload);
+  function hydrateDiscussionsFromRtdb(discObj) {
+    const out = {};
+    if (!discObj || typeof discObj !== "object") return out;
+    for (const item of Object.values(discObj)) {
+      if (item && item.title) {
+        out[item.title] = toArray(item.threads).map((th) => ({
+          ...th,
+          comments: toArray(th.comments)
+        }));
+      }
+    }
+    return out;
+  }
+
+  async function saveDocToRtdb(doc, oldTitle = null) {
+    if (!rtdb) throw new Error("Firebase Realtime Database가 연결되어 있지 않습니다.");
+    const payload = serializeDocForRtdb(doc);
+    await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(doc.title)}`).set(payload);
     if (oldTitle && oldTitle !== doc.title) {
-      await db.collection(DOCS_COL).doc(docKey(oldTitle)).delete();
+      await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(oldTitle)}`).remove();
     }
   }
 
-  async function saveMetaToFirestore() {
-    if (!db) return;
-    await db.collection(META_COL).doc(META_DOC_ID).set({
+  async function saveMetaToRtdb() {
+    if (!rtdb) return;
+    await rtdb.ref(`${RTDB_ROOT}/meta`).set({
       siteName: state.siteName || "바다위키",
       trendingTitle: state.trendingTitle || "실시간 검색어",
       recentTitle: state.recentTitle || "최근 변경",
       customFooterHtml: state.customFooterHtml || "",
-      trending: Array.isArray(state.trending) ? state.trending : [],
+      trending: toArray(state.trending),
       initialized: true
     });
   }
 
-  async function saveDiscussionToFirestore(title) {
-    if (!db) return;
-    await db.collection(DISCUSS_COL).doc(docKey(title)).set({
+  async function saveDiscussionToRtdb(title) {
+    if (!rtdb) return;
+    await rtdb.ref(`${RTDB_ROOT}/discussions/${docKey(title)}`).set({
       title,
-      threads: state.discussions[title] || []
+      threads: toArray(state.discussions[title])
     });
   }
 
-  async function seedFirestoreFromInitial(initData) {
-    if (!db) return;
-    const ops = [];
-    ops.push({
-      ref: db.collection(META_COL).doc(META_DOC_ID),
-      data: {
+  async function seedRtdbFromInitial(initData) {
+    if (!rtdb) return;
+    const docsMap = {};
+    for (const [title, doc] of Object.entries(initData.docs || {})) {
+      docsMap[docKey(title)] = serializeDocForRtdb(doc);
+    }
+    const discussMap = {};
+    for (const [title, threads] of Object.entries(initData.discussions || {})) {
+      discussMap[docKey(title)] = { title, threads: toArray(threads) };
+    }
+    await rtdb.ref(RTDB_ROOT).set({
+      meta: {
         siteName: initData.siteName || "바다위키",
         trendingTitle: initData.trendingTitle || "실시간 검색어",
         recentTitle: initData.recentTitle || "최근 변경",
         customFooterHtml: initData.customFooterHtml || "",
-        trending: initData.trending || [],
+        trending: toArray(initData.trending),
         initialized: true
-      }
+      },
+      docs: docsMap,
+      discussions: discussMap
     });
-    for (const [title, doc] of Object.entries(initData.docs || {})) {
-      ops.push({
-        ref: db.collection(DOCS_COL).doc(docKey(title)),
-        data: serializeDocForFirestore(doc)
-      });
-    }
-    for (const [title, threads] of Object.entries(initData.discussions || {})) {
-      ops.push({
-        ref: db.collection(DISCUSS_COL).doc(docKey(title)),
-        data: { title, threads }
-      });
-    }
-    for (let i = 0; i < ops.length; i += 400) {
-      const batch = db.batch();
-      for (const op of ops.slice(i, i + 400)) {
-        batch.set(op.ref, op.data);
-      }
-      await batch.commit();
-    }
   }
 
   state = loadState();
@@ -742,7 +748,7 @@
     saveState();
     renderSidebar();
     if (!isInitialLoading) {
-      saveMetaToFirestore().catch(() => {});
+      saveMetaToRtdb().catch(() => {});
     }
   }
 
@@ -1785,8 +1791,8 @@
       }
 
       try {
-        await saveDocToFirestore(targetDoc, renamedFrom);
-        await saveMetaToFirestore();
+        await saveDocToRtdb(targetDoc, renamedFrom);
+        await saveMetaToRtdb();
         if (renamedFrom) delete state.docs[renamedFrom];
         state.docs[newTitle] = targetDoc;
 
@@ -1798,12 +1804,12 @@
         openDoc(newTitle, { ignoreRedirect: true });
         showToast("저장되었습니다");
       } catch (err) {
-        console.error("Firestore 저장 실패:", err);
+        console.error("Realtime Database 저장 실패:", err);
         if (saveBtn) {
           saveBtn.disabled = false;
           saveBtn.textContent = "💾 전체 저장";
         }
-        openModal("저장 실패", `Firestore 데이터베이스 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+        openModal("저장 실패", `Firebase Realtime Database 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
       }
     });
   }
@@ -1945,19 +1951,19 @@
           };
         }
         try {
-          await saveDocToFirestore(targetDoc);
+          await saveDocToRtdb(targetDoc);
           state.docs[title] = targetDoc;
           saveState();
           renderSidebar();
           openDoc(title, { ignoreRedirect: true });
           showToast("저장되었습니다");
         } catch (err) {
-          console.error("Firestore 저장 실패:", err);
+          console.error("Realtime Database 저장 실패:", err);
           if (saveBtn) {
             saveBtn.disabled = false;
             saveBtn.textContent = "저장";
           }
-          openModal("저장 실패", `Firestore 데이터베이스 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+          openModal("저장 실패", `Firebase Realtime Database 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
         }
       });
     };
@@ -2084,7 +2090,7 @@
             ]
           };
           try {
-            await saveDocToFirestore(nextDoc);
+            await saveDocToRtdb(nextDoc);
             state.docs[title] = nextDoc;
             saveState();
             renderSidebar();
@@ -2235,7 +2241,7 @@
       });
       saveState();
       try {
-        await saveDiscussionToFirestore(title);
+        await saveDiscussionToRtdb(title);
       } catch (err) {
         console.error("토론 저장 실패:", err);
       }
@@ -2250,7 +2256,7 @@
           th.updatedAt = nowStr();
           saveState();
           try {
-            await saveDiscussionToFirestore(title);
+            await saveDiscussionToRtdb(title);
           } catch (err) {
             console.error("토론 상태 저장 실패:", err);
           }
@@ -2272,7 +2278,7 @@
           th.updatedAt = ts;
           saveState();
           try {
-            await saveDiscussionToFirestore(title);
+            await saveDiscussionToRtdb(title);
           } catch (err) {
             console.error("토론 댓글 저장 실패:", err);
           }
@@ -2487,13 +2493,9 @@
         requireAdminAuth(async () => {
           try {
             const init = createInitialState();
-            const existingDocs = await db.collection(DOCS_COL).get();
-            const existingDisc = await db.collection(DISCUSS_COL).get();
-            const delBatch = db.batch();
-            existingDocs.forEach((d) => delBatch.delete(d.ref));
-            existingDisc.forEach((d) => delBatch.delete(d.ref));
-            await delBatch.commit();
-            await seedFirestoreFromInitial(init);
+            if (rtdb) {
+              await seedRtdbFromInitial(init);
+            }
             localStorage.removeItem(STORAGE_KEY);
             state = {
               ...init,
@@ -2506,7 +2508,7 @@
             openDoc(DEFAULT_DOC);
             showToast("저장되었습니다");
           } catch (err) {
-            openModal("초기화 실패", `Firestore 초기화 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+            openModal("초기화 실패", `Realtime Database 초기화 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
           }
         });
       };
@@ -2530,7 +2532,7 @@
         saveState();
         route();
         try {
-          await saveDocToFirestore(doc);
+          await saveDocToRtdb(doc);
         } catch (err) {
           console.error("즐겨찾기 저장 실패:", err);
         }
@@ -2570,7 +2572,7 @@
         requireAdminAuth(async () => {
           doc.acl = doc.acl === "protected" ? "all" : "protected";
           try {
-            await saveDocToFirestore(doc);
+            await saveDocToRtdb(doc);
             saveState();
             route();
             showToast("저장되었습니다");
@@ -2646,7 +2648,7 @@
     if (isInitialLoading) {
       const main = document.getElementById("mainCard");
       if (main) {
-        main.innerHTML = `<div class="loading-state-box">Firestore에서 위키 문서를 불러오는 중입니다...</div>`;
+        main.innerHTML = `<div class="loading-state-box">Firebase Realtime Database에서 위키 문서를 불러오는 중입니다...</div>`;
       }
       return;
     }
@@ -2920,24 +2922,25 @@
 
   window.addEventListener("hashchange", route);
 
-  function subscribeFirestoreRealtime() {
-    if (!db) return;
+  function subscribeRtdbRealtime() {
+    if (!rtdb) return;
     let firstMetaSnap = true;
     let firstDocsSnap = true;
     let firstDiscSnap = true;
 
-    db.collection(META_COL).doc(META_DOC_ID).onSnapshot((snap) => {
+    rtdb.ref(`${RTDB_ROOT}/meta`).on("value", (snap) => {
       if (firstMetaSnap) {
         firstMetaSnap = false;
         return;
       }
-      if (!snap.exists || snap.metadata.hasPendingWrites) return;
-      const m = snap.data() || {};
+      const m = snap.val();
+      if (!m) return;
       state.siteName = m.siteName || "바다위키";
       state.trendingTitle = m.trendingTitle || "실시간 검색어";
       state.recentTitle = m.recentTitle || "최근 변경";
       state.customFooterHtml = m.customFooterHtml || "";
-      if (Array.isArray(m.trending)) state.trending = m.trending;
+      const nextTrending = toArray(m.trending);
+      if (nextTrending.length) state.trending = nextTrending;
       saveState();
       applySiteChrome();
       renderSidebar();
@@ -2946,20 +2949,20 @@
       }
     });
 
-    db.collection(DOCS_COL).onSnapshot((snap) => {
+    rtdb.ref(`${RTDB_ROOT}/docs`).on("value", (snap) => {
       if (firstDocsSnap) {
         firstDocsSnap = false;
         return;
       }
-      if (snap.metadata.hasPendingWrites) return;
+      const docsObj = snap.val();
+      if (!docsObj || typeof docsObj !== "object") return;
       const starredSet = getStarredSet();
       const nextDocs = {};
-      snap.forEach((docSnap) => {
-        const d = docSnap.data();
+      for (const d of Object.values(docsObj)) {
         if (d && d.title) {
-          nextDocs[d.title] = hydrateDocFromFirestore(d, starredSet);
+          nextDocs[d.title] = hydrateDocFromRtdb(d, starredSet);
         }
-      });
+      }
       if (Object.keys(nextDocs).length > 0) {
         state.docs = nextDocs;
         saveState();
@@ -2970,20 +2973,12 @@
       }
     });
 
-    db.collection(DISCUSS_COL).onSnapshot((snap) => {
+    rtdb.ref(`${RTDB_ROOT}/discussions`).on("value", (snap) => {
       if (firstDiscSnap) {
         firstDiscSnap = false;
         return;
       }
-      if (snap.metadata.hasPendingWrites) return;
-      const nextDisc = {};
-      snap.forEach((docSnap) => {
-        const d = docSnap.data();
-        if (d && d.title) {
-          nextDisc[d.title] = Array.isArray(d.threads) ? d.threads : [];
-        }
-      });
-      state.discussions = nextDisc;
+      state.discussions = hydrateDiscussionsFromRtdb(snap.val());
       saveState();
       if (!isPageEditMode && !document.getElementById("wikiEditorInput")) {
         route();
@@ -2991,12 +2986,12 @@
     });
   }
 
-  async function initFirestoreAndLoad() {
+  async function initRtdbAndLoad() {
     applyTheme();
     applySiteChrome();
     route();
 
-    if (!db) {
+    if (!rtdb) {
       isInitialLoading = false;
       renderSidebar();
       route();
@@ -3005,17 +3000,16 @@
     }
 
     try {
-      const [metaSnap, docsSnap, discussSnap] = await Promise.all([
-        db.collection(META_COL).doc(META_DOC_ID).get(),
-        db.collection(DOCS_COL).get(),
-        db.collection(DISCUSS_COL).get()
-      ]);
-
+      const rootSnap = await rtdb.ref(RTDB_ROOT).once("value");
+      const rootVal = rootSnap.val();
+      const docsVal = rootVal && rootVal.docs ? rootVal.docs : null;
+      const metaVal = rootVal && rootVal.meta ? rootVal.meta : null;
+      const discVal = rootVal && rootVal.discussions ? rootVal.discussions : null;
       const starredSet = getStarredSet();
 
-      if (docsSnap.empty) {
+      if (!docsVal || Object.keys(docsVal).length === 0) {
         const init = createInitialState();
-        await seedFirestoreFromInitial(init);
+        await seedRtdbFromInitial(init);
         state.siteName = init.siteName;
         state.trendingTitle = init.trendingTitle;
         state.recentTitle = init.recentTitle;
@@ -3027,14 +3021,14 @@
           state.docs[t] = { ...d, starredByUser: starredSet.has(t) };
         }
       } else {
-        if (!metaSnap.exists) {
+        if (!metaVal) {
           const init = createInitialState();
-          await db.collection(META_COL).doc(META_DOC_ID).set({
+          await rtdb.ref(`${RTDB_ROOT}/meta`).set({
             siteName: init.siteName,
             trendingTitle: init.trendingTitle,
             recentTitle: init.recentTitle,
             customFooterHtml: init.customFooterHtml || "",
-            trending: init.trending,
+            trending: toArray(init.trending),
             initialized: true
           });
           state.siteName = init.siteName;
@@ -3043,33 +3037,24 @@
           state.customFooterHtml = init.customFooterHtml || "";
           state.trending = init.trending;
         } else {
-          const m = metaSnap.data() || {};
-          state.siteName = m.siteName || "바다위키";
-          state.trendingTitle = m.trendingTitle || "실시간 검색어";
-          state.recentTitle = m.recentTitle || "최근 변경";
-          state.customFooterHtml = m.customFooterHtml || "";
-          if (Array.isArray(m.trending) && m.trending.length) {
-            state.trending = m.trending;
+          state.siteName = metaVal.siteName || "바다위키";
+          state.trendingTitle = metaVal.trendingTitle || "실시간 검색어";
+          state.recentTitle = metaVal.recentTitle || "최근 변경";
+          state.customFooterHtml = metaVal.customFooterHtml || "";
+          const loadedTrending = toArray(metaVal.trending);
+          if (loadedTrending.length) {
+            state.trending = loadedTrending;
           }
         }
 
         const nextDocs = {};
-        docsSnap.forEach((docSnap) => {
-          const d = docSnap.data();
+        for (const d of Object.values(docsVal)) {
           if (d && d.title) {
-            nextDocs[d.title] = hydrateDocFromFirestore(d, starredSet);
+            nextDocs[d.title] = hydrateDocFromRtdb(d, starredSet);
           }
-        });
+        }
         state.docs = nextDocs;
-
-        const nextDisc = {};
-        discussSnap.forEach((docSnap) => {
-          const d = docSnap.data();
-          if (d && d.title) {
-            nextDisc[d.title] = Array.isArray(d.threads) ? d.threads : [];
-          }
-        });
-        state.discussions = nextDisc;
+        state.discussions = hydrateDiscussionsFromRtdb(discVal);
       }
 
       isInitialLoading = false;
@@ -3077,18 +3062,18 @@
       applySiteChrome();
       renderSidebar();
       route();
-      subscribeFirestoreRealtime();
+      subscribeRtdbRealtime();
     } catch (err) {
-      console.error("Firestore 초기 로드 실패:", err);
+      console.error("Realtime Database 초기 로드 실패:", err);
       isInitialLoading = false;
       renderSidebar();
       route();
       openModal(
-        "Firestore 연결 알림",
-        `Firestore에서 데이터를 불러오지 못해 로컬 캐시 데이터로 표시합니다.<br><span style="font-size:12px;color:var(--text-muted);">(Firebase 콘솔의 Firestore 규칙 또는 네트워크 상태를 확인해 주세요.)</span><br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`
+        "Realtime Database 연결 알림",
+        `Firebase Realtime Database에서 데이터를 불러오지 못해 로컬 캐시 데이터로 표시합니다.<br><span style="font-size:12px;color:var(--text-muted);">(Firebase 콘솔의 Realtime Database 규칙 또는 네트워크 상태를 확인해 주세요.)</span><br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`
       );
     }
   }
 
-  initFirestoreAndLoad();
+  initRtdbAndLoad();
 })();
