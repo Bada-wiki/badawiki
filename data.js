@@ -175,7 +175,9 @@
     const teams = [];
     const members = [];
     for (const [title, doc] of Object.entries(docsMap || {})) {
-      const rev = doc.revisions[doc.revisions.length - 1];
+      const revs = Array.isArray(doc?.revisions) ? doc.revisions : Object.values(doc?.revisions || {});
+      const rev = revs[revs.length - 1];
+      if (!rev || !rev.content) continue;
       const match = rev.content.match(/\{\{\{#!idol_infobox\n([\s\S]*?)\n\}\}\}/);
       if (match) {
         try {
@@ -924,7 +926,7 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       stars: 310,
       updatedAt: nowStr(-60)
     });
-    addDoc("바다위키:도움말", "[[분류:바다위키/도움말]]\n== 기초 문법 및 전체 편집 안내 ==\n* 상단의 '''편집''' 버튼을 누르면 홈페이지 전체 요소를 클릭하여 직접 수정할 수 있습니다.\n* '''✨ 새 아이돌 팀 만들기''' 기능으로 새로운 걸그룹 팀 페이지를 바로 생성할 수 있습니다.", {
+    addDoc("바다위키:도움말", "[[분류:바다위키/도움말]]\n== 기초 문법 및 전체 편집 안내 ==\n* 상단의 '''편집''' 버튼을 누르면 홈페이지 전체 요소를 클릭하여 직접 수정할 수 있습니다.\n* '''✨ 새 아이돌 팀 만들기''' 기능으로 새로운 걸그룹 팀 페이지를 바로 생성할 수 있습니다.\n* 수정한 문서와 이미지, 토론 내용은 '''Firebase Realtime Database'''에 실시간 저장되며, 편집/저장 시 관리자 인증이 필요합니다.", {
       stars: 420,
       updatedAt: nowStr(-65)
     });

@@ -15,6 +15,8 @@ const MIME_TYPES = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
   ".ico": "image/x-icon"
 };
 
@@ -25,7 +27,11 @@ const NO_CACHE_HEADERS = {
 };
 
 const server = http.createServer((req, res) => {
-  const urlPath = (req.url || "/").split("?")[0];
+  const rawPath = (req.url || "/").split("?")[0];
+  let urlPath = rawPath;
+  try {
+    urlPath = decodeURIComponent(rawPath);
+  } catch (_) {}
   const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
   const filePath = path.resolve(ROOT, relPath);
 
