@@ -9,9 +9,11 @@ const ROOT = __dirname;
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -51,14 +53,14 @@ const server = http.createServer((req, res) => {
           return;
         }
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...NO_CACHE_HEADERS });
-        res.end(idxData);
+        res.end(req.method === "HEAD" ? undefined : idxData);
       });
       return;
     }
 
     const ext = path.extname(filePath).toLowerCase();
     res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream", ...NO_CACHE_HEADERS });
-    res.end(data);
+    res.end(req.method === "HEAD" ? undefined : data);
   });
 });
 

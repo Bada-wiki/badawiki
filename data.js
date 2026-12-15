@@ -187,7 +187,9 @@
         } catch (_) {}
       }
     }
-    const renderCards = (list) => `
+    const renderCards = (list, emptyText) => list.length === 0
+      ? `<p style="color:var(--text-muted);font-size:13.5px;margin:8px 0 14px;">${escapeHtml(emptyText)}</p>`
+      : `
       <div class="idol-dir-grid">
         ${list.map(({ title, info }) => {
           const subRow = (info.rows || []).find((r) => r.label === "소속사" || r.label === "소속 그룹");
@@ -207,9 +209,9 @@
     `;
     return `
       <h3 style="margin:10px 0 6px;">아이돌 팀 (걸그룹)</h3>
-      ${renderCards(teams)}
+      ${renderCards(teams, "아직 등록된 아이돌 팀 문서가 없습니다.")}
       <h3 style="margin:18px 0 6px;">개인 멤버</h3>
-      ${renderCards(members)}
+      ${renderCards(members, "아직 등록된 개인 멤버 문서가 없습니다.")}
     `;
   }
 
@@ -926,7 +928,7 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       stars: 310,
       updatedAt: nowStr(-60)
     });
-    addDoc("바다위키:도움말", "[[분류:바다위키/도움말]]\n== 기초 문법 및 전체 편집 안내 ==\n* 상단의 '''편집''' 버튼을 누르면 홈페이지 전체 요소를 클릭하여 직접 수정할 수 있습니다.\n* '''✨ 새 아이돌 팀 만들기''' 기능으로 새로운 걸그룹 팀 페이지를 바로 생성할 수 있습니다.\n* 수정한 문서와 이미지, 토론 내용은 '''Firebase Realtime Database'''에 실시간 저장되며, 편집/저장 시 관리자 인증이 필요합니다.", {
+    addDoc("바다위키:도움말", "[[분류:바다위키/도움말]]\n== 기초 문법 및 전체 편집 안내 ==\n* 사이트 첫 화면에는 '''Firebase Realtime Database'''에 저장된 문서 중 가장 최근에 수정된 문서가 자동으로 표시됩니다.\n* 상단의 '''편집''' 버튼을 누르면 홈페이지 전체 요소를 클릭하여 직접 수정할 수 있습니다.\n* '''✨ 새 아이돌 팀 만들기''' 기능으로 새로운 걸그룹 팀 페이지를 바로 생성할 수 있습니다.\n* 수정한 문서와 이미지, 토론 내용은 '''Firebase Realtime Database'''에 실시간 저장되며, 편집/저장 시 관리자 인증이 필요합니다.", {
       stars: 420,
       updatedAt: nowStr(-65)
     });

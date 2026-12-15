@@ -173,7 +173,7 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.docs && parsed.docs[DEFAULT_DOC]) {
+        if (parsed && parsed.docs && typeof parsed.docs === "object") {
           return parsed;
         }
       }
@@ -810,6 +810,92 @@
         <a data-nav="${escapeHtml(cur.keyword)}">${escapeHtml(cur.keyword)}</a>`;
     }
   }, 3200);
+
+  function getLatestEditedDocTitle() {
+    const docs = state?.docs || {};
+    const allEdits = [];
+    for (const [title, doc] of Object.entries(docs)) {
+      const revs = Array.isArray(doc?.revisions) ? doc.revisions : [];
+      if (revs.length > 0) {
+        for (const r of revs) {
+          allEdits.push({ title, ts: r.createdAt || doc.updatedAt || "" });
+        }
+      } else {
+        allEdits.push({ title, ts: doc?.updatedAt || "" });
+      }
+    }
+    allEdits.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+    if (allEdits.length > 0) return allEdits[0].title;
+    const keys = Object.keys(docs);
+    return keys.length > 0 ? keys[0] : null;
+  }
+
+  function renderEmptyWikiWelcomeView() {
+    isPageEditMode = false;
+    document.body.classList.remove("is-page-editing");
+    cleanupChromeEditable();
+    applySiteChrome();
+    renderSidebar();
+
+    const main = document.getElementById("mainCard");
+    const siteName = state.siteName || "바다위키";
+    document.title = siteName;
+    main.innerHTML = `
+      <div class="empty-welcome-box">
+        <h1 style="margin:0 0 8px;font-size:24px;">${escapeHtml(siteName)}에 오신 것을 환영합니다</h1>
+        <p style="color:var(--text-muted);margin:0 0 18px;">현재 데이터베이스에 저장된 문서가 아직 없습니다. 아래에서 첫 번째 위키 문서를 작성해 보세요.</p>
+        <div class="empty-welcome-controls">
+          <input class="form-input" id="firstDocTitleInput" placeholder="새 문서 제목 입력 (예: 아이브, 에스파, 내 문서)" style="flex:1;min-width:210px;" />
+          <select class="form-input" id="firstDocTemplateSelect" style="width:150px;">
+            <option value="team">아이돌 팀 양식</option>
+            <option value="idol">개인 멤버 양식</option>
+            <option value="blank">빈 문서 양식</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <button type="button" class="btn-primary" id="startFirstDocBtn">✨ 첫 문서 작성하기</button>
+          <button type="button" class="btn-secondary" id="seedSampleDocsBtn">기본 샘플 문서 불러오기</button>
+        </div>
+      </div>
+    `;
+    document.getElementById("startFirstDocBtn").onclick = () => {
+      const title = document.getElementById("firstDocTitleInput").value.trim();
+      if (!title) {
+        document.getElementById("firstDocTitleInput").focus();
+        return;
+      }
+      const tpl = document.getElementById("firstDocTemplateSelect").value;
+      const tplQuery = tpl === "blank" ? "" : `&template=${encodeURIComponent(tpl)}`;
+      requireAdminAuth(() => navigateTo(`#/w/${encodeURIComponent(title)}?view=edit${tplQuery}`));
+    };
+    document.getElementById("firstDocTitleInput").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("startFirstDocBtn").click();
+      }
+    };
+    document.getElementById("seedSampleDocsBtn").onclick = () => {
+      requireAdminAuth(async () => {
+        try {
+          const init = createInitialState();
+          if (rtdb) await seedRtdbFromInitial(init);
+          state.siteName = init.siteName;
+          state.trendingTitle = init.trendingTitle;
+          state.recentTitle = init.recentTitle;
+          state.customFooterHtml = init.customFooterHtml || "";
+          state.trending = init.trending;
+          state.discussions = init.discussions;
+          state.docs = init.docs;
+          saveState();
+          renderSidebar();
+          route();
+          showToast("저장되었습니다");
+        } catch (err) {
+          openModal("불러오기 실패", `샘플 문서 업로드 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+        }
+      });
+    };
+  }
 
   /* ---------------- View Renderers ---------------- */
   function renderDocHeader(title, activeView, doc) {
@@ -2411,7 +2497,7 @@
     const titles = Object.keys(state.docs);
 
     if (kind === "backlinks") {
-      const target = query.get("target") || DEFAULT_DOC;
+      const target = query.get("target") || getLatestEditedDocTitle() || DEFAULT_DOC;
       const links = getBacklinks(target);
       main.innerHTML = `<h1 style="margin-top:0;">여기를 가리키는 문서: ${escapeHtml(target)}</h1>
         <p><a data-nav="${escapeHtml(target)}">← 문서로 돌아가기</a></p>
@@ -2505,7 +2591,9 @@
             saveState();
             applyTheme();
             renderSidebar();
-            openDoc(DEFAULT_DOC);
+            const homeTitle = getLatestEditedDocTitle();
+            if (homeTitle) openDoc(homeTitle);
+            else navigateTo("#/");
             showToast("저장되었습니다");
           } catch (err) {
             openModal("초기화 실패", `Realtime Database 초기화 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
@@ -2638,7 +2726,7 @@
   }
 
   function route() {
-    const rawHash = window.location.hash || "#/w/" + encodeURIComponent(DEFAULT_DOC);
+    const rawHash = window.location.hash || "#/";
     const [pathPart, queryPart] = rawHash.slice(1).split("?");
     const query = new URLSearchParams(queryPart || "");
 
@@ -2658,7 +2746,16 @@
     if (pathPart === "/Search") return renderSearchView(query);
     if (pathPart.startsWith("/Special:")) return renderSpecialPage(pathPart.slice(9), query);
 
-    const title = pathPart.startsWith("/w/") ? decodeURIComponent(pathPart.slice(3)) : DEFAULT_DOC;
+    let title = null;
+    if (pathPart.startsWith("/w/")) {
+      title = decodeURIComponent(pathPart.slice(3));
+    } else {
+      title = getLatestEditedDocTitle();
+      if (!title) {
+        return renderEmptyWikiWelcomeView();
+      }
+    }
+
     const view = query.get("view") || "view";
     if ((view === "edit" || view === "source") && !isAdminAuthenticated()) {
       renderDocView(title, query);
@@ -2736,7 +2833,7 @@
     const secEdit = e.target.closest("[data-sec-edit]");
     if (secEdit) {
       e.stopPropagation();
-      const curTitle = decodeURIComponent((window.location.hash.split("/w/")[1] || "").split("?")[0] || DEFAULT_DOC);
+      const curTitle = decodeURIComponent((window.location.hash.split("/w/")[1] || "").split("?")[0] || "") || getLatestEditedDocTitle() || DEFAULT_DOC;
       requireAdminAuth(() => navigateTo(`#/w/${encodeURIComponent(curTitle)}?view=edit&section=${encodeURIComponent(secEdit.dataset.secEdit)}`));
       return;
     }
@@ -2766,6 +2863,22 @@
     }
   });
 
+  const brandHomeEl = document.getElementById("brandHomeLink");
+  if (brandHomeEl) {
+    brandHomeEl.onclick = (e) => {
+      if (isPageEditMode) {
+        e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      if (window.location.hash === "#/" || window.location.hash === "" || window.location.hash === "#") {
+        route();
+      } else {
+        navigateTo("#/");
+      }
+    };
+  }
+
   document.getElementById("navRecentChangesBtn").onclick = () => navigateTo("#/RecentChanges");
   document.getElementById("navRecentDiscussBtn").onclick = () => navigateTo("#/RecentDiscuss");
   document.getElementById("specialMenuToggle").onclick = (e) => {
@@ -2793,6 +2906,10 @@
   }
   document.getElementById("randomDocBtn").onclick = () => {
     const titles = Object.keys(state.docs);
+    if (!titles.length) {
+      navigateTo("#/");
+      return;
+    }
     openDoc(titles[Math.floor(Math.random() * titles.length)]);
   };
 
@@ -2955,21 +3072,20 @@
         return;
       }
       const docsObj = snap.val();
-      if (!docsObj || typeof docsObj !== "object") return;
       const starredSet = getStarredSet();
       const nextDocs = {};
-      for (const d of Object.values(docsObj)) {
-        if (d && d.title) {
-          nextDocs[d.title] = hydrateDocFromRtdb(d, starredSet);
+      if (docsObj && typeof docsObj === "object") {
+        for (const d of Object.values(docsObj)) {
+          if (d && d.title) {
+            nextDocs[d.title] = hydrateDocFromRtdb(d, starredSet);
+          }
         }
       }
-      if (Object.keys(nextDocs).length > 0) {
-        state.docs = nextDocs;
-        saveState();
-        renderSidebar();
-        if (!isPageEditMode && !document.getElementById("wikiEditorInput")) {
-          route();
-        }
+      state.docs = nextDocs;
+      saveState();
+      renderSidebar();
+      if (!isPageEditMode && !document.getElementById("wikiEditorInput")) {
+        route();
       }
     });
 
@@ -3007,7 +3123,7 @@
       const discVal = rootVal && rootVal.discussions ? rootVal.discussions : null;
       const starredSet = getStarredSet();
 
-      if (!docsVal || Object.keys(docsVal).length === 0) {
+      if ((!docsVal || Object.keys(docsVal).length === 0) && !(metaVal && metaVal.initialized)) {
         const init = createInitialState();
         await seedRtdbFromInitial(init);
         state.siteName = init.siteName;
@@ -3048,9 +3164,11 @@
         }
 
         const nextDocs = {};
-        for (const d of Object.values(docsVal)) {
-          if (d && d.title) {
-            nextDocs[d.title] = hydrateDocFromRtdb(d, starredSet);
+        if (docsVal && typeof docsVal === "object") {
+          for (const d of Object.values(docsVal)) {
+            if (d && d.title) {
+              nextDocs[d.title] = hydrateDocFromRtdb(d, starredSet);
+            }
           }
         }
         state.docs = nextDocs;
