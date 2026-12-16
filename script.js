@@ -740,6 +740,21 @@
         }
 
         if (line.trim().startsWith("||")) {
+          const headerCells = line.trim().split("||").slice(1, -1).map((c) =>
+            stripColorMarkup(c).replace(/'''|''|__|~~/g, "").trim().toLowerCase()
+          );
+          const isLegacyMemberTable =
+            headerCells.length >= 4 &&
+            (headerCells[0] === "이름" || headerCells[0] === "name") &&
+            (headerCells[1] === "생년월일" || headerCells[1] === "birth date") &&
+            (headerCells[2] === "국적" || headerCells[2] === "nationality") &&
+            (headerCells[3] === "포지션" || headerCells[3] === "position");
+          if (isLegacyMemberTable) {
+            while (i < lines.length && lines[i].trim().startsWith("||")) {
+              i++;
+            }
+            continue;
+          }
           let tbl = `<table class="wiki-table">`;
           let rowIdx = 0;
           while (i < lines.length && lines[i].trim().startsWith("||")) {
@@ -2593,7 +2608,7 @@
       const tools = document.createElement("div");
       tools.className = "table-edit-tools";
       tools.setAttribute("contenteditable", "false");
-      tools.innerHTML = `<button type="button" class="edit-inline-add-btn" data-tbl-add="1">+ Add Row</button><button type="button" class="btn-xs" data-tbl-del="1">- Remove Last Row</button>`;
+      tools.innerHTML = `<button type="button" class="edit-inline-add-btn" data-tbl-add="1">+ Add Row</button><button type="button" class="btn-xs" data-tbl-del="1">- Remove Last Row</button><button type="button" class="btn-xs" data-tbl-remove="1" style="color:#d9534f;">× Delete Table</button>`;
       tbl.insertAdjacentElement("afterend", tools);
       tools.querySelector("[data-tbl-add]").onclick = () => {
         const firstRow = tbl.querySelector("tr");
@@ -2609,6 +2624,10 @@
       tools.querySelector("[data-tbl-del]").onclick = () => {
         const rows = tbl.querySelectorAll("tr");
         if (rows.length > 1) rows[rows.length - 1].remove();
+      };
+      tools.querySelector("[data-tbl-remove]").onclick = () => {
+        tools.remove();
+        tbl.remove();
       };
     });
 
