@@ -7,9 +7,12 @@
     nowStr,
     escapeHtml,
     byteLen,
+    stripColorMarkup,
     applyColorMarkup,
     svgIdolPortrait,
+    renderFlagIcons,
     renderIdolInfobox,
+    renderMemberGrid,
     renderCustomBlock,
     createIdolTeamTemplate,
     createIdolTemplate,
@@ -41,7 +44,7 @@
       rtdb = window.firebase.database();
     }
   } catch (err) {
-    console.error("Firebase 초기화 실패:", err);
+    console.error("Firebase initialization failed:", err);
   }
 
   let isPageEditMode = false;
@@ -54,6 +57,7 @@
   let state = null;
   let toastTimer = null;
   let modalCancelHandler = null;
+  let currentFootnotesMap = {};
 
   function docKey(title) {
     return "doc_" + encodeURIComponent(String(title || "")).replace(/\./g, "%2E");
@@ -97,14 +101,14 @@
       return;
     }
     openModal(
-      "관리자 비밀번호 인증",
+      "Admin Password Authentication",
       `
-        <p style="margin-top:0;">문서 편집 및 저장을 실행하려면 관리자 비밀번호를 입력하세요.<br><span style="font-size:12px;color:var(--text-muted);">한 번 인증하면 브라우저를 닫기 전까지 재입력 없이 수정할 수 있습니다.</span></p>
-        <input class="form-input" id="adminPassInput" type="password" placeholder="관리자 비밀번호 입력" autocomplete="current-password" />
+        <p style="margin-top:0;">Enter the admin password to edit and save documents.<br><span style="font-size:12px;color:var(--text-muted);">Once authenticated, you can keep editing until you close your browser.</span></p>
+        <input class="form-input" id="adminPassInput" type="password" placeholder="Enter admin password" autocomplete="current-password" />
         <div id="adminPassError" style="color:#d9534f;font-size:12.5px;margin-top:6px;min-height:18px;"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
-          <button type="button" class="btn-secondary" id="cancelAdminPassBtn">취소</button>
-          <button type="button" class="btn-primary" id="confirmAdminPassBtn">확인</button>
+          <button type="button" class="btn-secondary" id="cancelAdminPassBtn">Cancel</button>
+          <button type="button" class="btn-primary" id="confirmAdminPassBtn">Confirm</button>
         </div>
       `,
       onCancel
@@ -118,7 +122,7 @@
         closeModal(false);
         onSuccess();
       } else {
-        errEl.textContent = "비밀번호가 일치하지 않습니다.";
+        errEl.textContent = "Incorrect password.";
         input.value = "";
         input.focus();
       }
@@ -152,24 +156,39 @@
     const ts = new Date(isoStr.replace(" ", "T")).getTime();
     if (Number.isNaN(ts)) return isoStr;
     const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (diffSec < 10) return "방금 전";
-    if (diffSec < 60) return `${diffSec}초 전`;
+    if (diffSec < 10) return "Just now";
+    if (diffSec < 60) return `${diffSec}s ago`;
     const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}분 전`;
+    if (diffMin < 60) return `${diffMin}m ago`;
     const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return `${diffHr}시간 전`;
-    return `${Math.floor(diffHr / 24)}일 전`;
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return `${Math.floor(diffHr / 24)}d ago`;
   }
+
+  const NS_ALIAS_MAP = {
+    Badawiki: "Badawiki",
+    "바다위키": "Badawiki",
+    User: "User",
+    "사용자": "User",
+    Template: "Template",
+    "틀": "Template",
+    Category: "Category",
+    "분류": "Category",
+    Help: "Help",
+    "도움말": "Help",
+    File: "File",
+    "파일": "File"
+  };
 
   function splitTitle(fullTitle) {
     const idx = fullTitle.indexOf(":");
     if (idx > 0) {
       const ns = fullTitle.slice(0, idx);
-      if (["바다위키", "사용자", "틀", "분류", "도움말", "파일"].includes(ns)) {
-        return { namespace: ns, name: fullTitle.slice(idx + 1) };
+      if (NS_ALIAS_MAP[ns]) {
+        return { namespace: NS_ALIAS_MAP[ns], name: fullTitle.slice(idx + 1) };
       }
     }
-    return { namespace: "문서", name: fullTitle };
+    return { namespace: "Document", name: fullTitle };
   }
 
   function loadState() {
@@ -194,7 +213,7 @@
       return true;
     } catch (err) {
       if (!silent && typeof openModal === "function") {
-        openModal("로컬 캐시 용량 초과", "Realtime Database에는 저장되었으나 브라우저 로컬 캐시(localStorage) 용량을 초과했습니다.");
+        openModal("Local Cache Quota Exceeded", "Changes were saved to Realtime Database, but your browser's localStorage quota was exceeded.");
       }
       return false;
     }
@@ -240,7 +259,7 @@
   }
 
   async function saveDocToRtdb(doc, oldTitle = null) {
-    if (!rtdb) throw new Error("Firebase Realtime Database가 연결되어 있지 않습니다.");
+    if (!rtdb) throw new Error("Firebase Realtime Database is not connected.");
     const payload = serializeDocForRtdb(doc);
     await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(doc.title)}`).set(payload);
     if (oldTitle && oldTitle !== doc.title) {
@@ -248,12 +267,23 @@
     }
   }
 
+  function normalizeSiteMetaDefaults() {
+    if (!state) return;
+    if (!state.siteName || state.siteName === "바다위키") state.siteName = "Badawiki";
+    if (!state.trendingTitle || state.trendingTitle === "실시간 검색어") state.trendingTitle = "Trending Searches";
+    if (!state.recentTitle || state.recentTitle === "최근 변경") state.recentTitle = "Recent Changes";
+    if (state.customFooterHtml && (state.customFooterHtml.includes("이 저작물은") || state.customFooterHtml.includes("크리에이티브 커먼즈"))) {
+      state.customFooterHtml = "";
+    }
+  }
+
   async function saveMetaToRtdb() {
     if (!rtdb) return;
+    normalizeSiteMetaDefaults();
     await rtdb.ref(`${RTDB_ROOT}/meta`).set({
-      siteName: state.siteName || "바다위키",
-      trendingTitle: state.trendingTitle || "실시간 검색어",
-      recentTitle: state.recentTitle || "최근 변경",
+      siteName: state.siteName || "Badawiki",
+      trendingTitle: state.trendingTitle || "Trending Searches",
+      recentTitle: state.recentTitle || "Recent Changes",
       customFooterHtml: state.customFooterHtml || "",
       customTextColor: state.customTextColor || "",
       customLinkColor: state.customLinkColor || "",
@@ -282,9 +312,9 @@
     }
     await rtdb.ref(RTDB_ROOT).set({
       meta: {
-        siteName: initData.siteName || "바다위키",
-        trendingTitle: initData.trendingTitle || "실시간 검색어",
-        recentTitle: initData.recentTitle || "최근 변경",
+        siteName: initData.siteName || "Badawiki",
+        trendingTitle: initData.trendingTitle || "Trending Searches",
+        recentTitle: initData.recentTitle || "Recent Changes",
         customFooterHtml: initData.customFooterHtml || "",
         customTextColor: initData.customTextColor || "",
         customLinkColor: initData.customLinkColor || "",
@@ -317,14 +347,15 @@
   }
 
   function applySiteChrome() {
+    normalizeSiteMetaDefaults();
     applySiteColors();
-    const siteName = state.siteName || "바다위키";
+    const siteName = state.siteName || "Badawiki";
     const brandEl = document.getElementById("brandTitleText");
     if (brandEl) brandEl.textContent = siteName;
     const trendEl = document.getElementById("sideTrendingTitle");
-    if (trendEl) trendEl.textContent = state.trendingTitle || "실시간 검색어";
+    if (trendEl) trendEl.textContent = state.trendingTitle || "Trending Searches";
     const recEl = document.getElementById("sideRecentTitle");
-    if (recEl) recEl.textContent = state.recentTitle || "최근 변경";
+    if (recEl) recEl.textContent = state.recentTitle || "Recent Changes";
   }
 
   function normalizeColorToHex(rawColor) {
@@ -358,7 +389,7 @@
 
   function extractCategories(content) {
     const cats = [];
-    const re = /\[\[분류:([^\]|]+)(?:\|[^\]]+)?\]\]/g;
+    const re = /\[\[(?:Category|분류):([^\]|]+)(?:\|[^\]]+)?\]\]/gi;
     let m;
     while ((m = re.exec(content)) !== null) {
       const c = m[1].trim();
@@ -373,7 +404,7 @@
     let m;
     while ((m = re.exec(content)) !== null) {
       const target = m[1].trim();
-      if (!target.startsWith("분류:") && !target.startsWith("http://") && !target.startsWith("https://")) {
+      if (!/^(?:category:|분류:|https?:\/\/)/i.test(target)) {
         if (!links.includes(target)) links.push(target);
       }
     }
@@ -398,28 +429,91 @@
   }
 
   /* ---------------- Namumark Parser ---------------- */
+  function formatInlinePlainMarkup(text) {
+    let out = escapeHtml(String(text || ""));
+    out = out.replace(/&#39;&#39;&#39;((?:(?!&#39;&#39;&#39;).)+)&#39;&#39;&#39;/g, "<strong>$1</strong>");
+    out = out.replace(/&#39;&#39;((?:(?!&#39;&#39;).)+)&#39;&#39;/g, "<em>$1</em>");
+    out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    out = out.replace(/__([^_]+)__/g, "<u>$1</u>");
+    out = out.replace(/\^\^([^\^]+)\^\^/g, "<sup>$1</sup>");
+    out = out.replace(/,,([^,]+),,/g, "<sub>$1</sub>");
+    out = out.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => {
+      const cleanTarget = target.trim();
+      const cleanLabel = (label || cleanTarget).trim();
+      if (/^https?:\/\//i.test(cleanTarget)) {
+        return `<a class="ext-link" href="${escapeHtml(cleanTarget)}" target="_blank" rel="noopener noreferrer">${cleanLabel}</a>`;
+      }
+      const exists = Boolean(state && state.docs && state.docs[cleanTarget]);
+      return `<a class="${exists ? "" : "wiki-missing"}" data-nav="${escapeHtml(cleanTarget)}">${cleanLabel}</a>`;
+    });
+    return applyColorMarkup(out);
+  }
+
+  function mapNationalityToFlagCodes(rawNat) {
+    const s = String(rawNat || "").trim();
+    if (!s) return "KR";
+    const codes = [];
+    const pairs = [
+      [/korea|한국|대한민국/i, "KR"],
+      [/united states|usa|u\.s\.|미국/i, "US"],
+      [/australia|호주/i, "AU"],
+      [/japan|일본/i, "JP"],
+      [/china|중국/i, "CN"],
+      [/uk|united kingdom|britain|영국/i, "GB"],
+      [/canada|캐나다/i, "CA"],
+      [/thailand|태국/i, "TH"],
+      [/vietnam|베트남/i, "VN"],
+      [/taiwan|대만/i, "TW"],
+      [/philippines|필리핀/i, "PH"],
+      [/indonesia|인도네시아/i, "ID"],
+      [/france|프랑스/i, "FR"],
+      [/germany|독일/i, "DE"]
+    ];
+    for (const [re, code] of pairs) {
+      if (re.test(s) && !codes.includes(code)) codes.push(code);
+    }
+    return codes.length ? codes.join(" | ") : "KR";
+  }
+
   function parseWikiDocument(rawContent, currentTitle = "") {
-    const footnotes = [];
-    const namedFootnotes = {};
+    const definedFootnotes = {};
     const toc = [];
     let infoboxPayload = null;
+    let navPayload = null;
+    let hasMemberGrid = false;
 
     const blocks = [];
-    let working = rawContent.replace(/\[\[분류:[^\]]+\]\]\n?/g, "");
+    let working = String(rawContent || "").replace(/\[\[(?:Category|분류):[^\]]+\]\]\n?/gi, "");
+    const hasExplicitNoGrid = /<!--\s*no_member_grid\s*-->/i.test(working);
+    working = working.replace(/<!--\s*no_member_grid\s*-->\r?\n?/gi, "");
 
-    working = working.replace(/\{\{\{#!(idol_nav|idol_infobox)\n([\s\S]*?)\n\}\}\}/g, (_, token, body) => {
+    working = working.replace(/^\[\^([^\]]+)\]:[ \t]*(.*)$/gm, (_, numKey, body) => {
+      const key = String(numKey).trim();
+      if (key) definedFootnotes[key] = String(body || "").trim();
+      return "";
+    });
+
+    working = working.replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid)\r?\n([\s\S]*?)\r?\n\}\}\}/g, (_, token, body) => {
       if (token === "idol_infobox") {
         try {
           infoboxPayload = JSON.parse(body);
         } catch (_) {}
         return "";
       }
+      if (token === "idol_nav") {
+        try {
+          navPayload = JSON.parse(body);
+        } catch (_) {}
+      }
+      if (token === "member_grid") {
+        hasMemberGrid = true;
+      }
       const idx = blocks.length;
       blocks.push({ type: "custom", token, arg: body });
       return `\n@@BLOCK_${idx}@@\n`;
     });
 
-    working = working.replace(/\{\{\{#!folding\s+([^\n]+)\n([\s\S]*?)\n\}\}\}/g, (_, title, body) => {
+    working = working.replace(/\{\{\{#!folding\s+([^\n]+)\r?\n([\s\S]*?)\r?\n\}\}\}/g, (_, title, body) => {
       const idx = blocks.length;
       blocks.push({ type: "folding", title: title.trim(), body });
       return `\n@@BLOCK_${idx}@@\n`;
@@ -431,50 +525,140 @@
       return `\n@@BLOCK_${idx}@@\n`;
     });
 
+    if (infoboxPayload && infoboxPayload.isTeam && !hasMemberGrid && !hasExplicitNoGrid) {
+      let memberNames = [];
+      if (navPayload && Array.isArray(navPayload.members) && navPayload.members.length > 0) {
+        memberNames = navPayload.members.map((m) => stripColorMarkup(String(m || "")).trim()).filter(Boolean);
+      } else {
+        const memRow = (infoboxPayload.rows || []).find((r) => /members?|멤버/i.test(stripColorMarkup(r.label || "")));
+        if (memRow && memRow.value) {
+          memberNames = stripColorMarkup(memRow.value)
+            .replace(/\{([^{}]+)\}\[\d+\]/g, "$1")
+            .replace(/\[\^\d+\]|\[\*[^\]]*\]/g, "")
+            .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t, l) => l || t)
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
+      }
+      if (!memberNames.length) {
+        memberNames = ["Member 1", "Member 2", "Member 3", "Member 4"];
+      }
+
+      const memberInfoByName = {};
+      const tableLines = working.split(/\r?\n/).filter((l) => l.trim().startsWith("||"));
+      for (const tl of tableLines) {
+        const cols = tl.trim().split("||").slice(1, -1).map((c) => c.trim());
+        if (cols.length >= 2) {
+          const cleanName = stripColorMarkup(cols[0]).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t, l) => l || t).replace(/'''|''/g, "").trim();
+          const col1 = stripColorMarkup(cols[1]).replace(/'''|''/g, "").trim();
+          if (cleanName && /\d{4}/.test(col1)) {
+            memberInfoByName[cleanName.toLowerCase()] = {
+              birth: col1,
+              flags: cols[2] ? mapNationalityToFlagCodes(cols[2]) : "KR"
+            };
+          }
+        }
+      }
+
+      const cards = memberNames.map((m) => {
+        const matched = memberInfoByName[m.toLowerCase()];
+        return {
+          name: m,
+          birth: matched ? matched.birth : "2007. 01. 01. (Age 19)",
+          flags: matched ? matched.flags : "KR",
+          photoUrl: ""
+        };
+      });
+
+      const autoGridPayload = {
+        title: infoboxPayload.name || currentTitle || "Members",
+        accent: normalizeColorToHex(infoboxPayload.accent) || "#1d76bf",
+        textColor: normalizeColorToHex(infoboxPayload.textColor) || "#ffffff",
+        members: cards
+      };
+      const gridIdx = blocks.length;
+      blocks.push({ type: "custom", token: "member_grid", arg: JSON.stringify(autoGridPayload) });
+      const blockToken = `@@BLOCK_${gridIdx}@@`;
+      const memberHeadingRe = /^(={2,6}\s*[^\n]*(?:member|멤버)[^\n]*={2,6})[ \t]*(?:\r?\n|$)/im;
+      if (memberHeadingRe.test(working)) {
+        working = working.replace(memberHeadingRe, `$1\n${blockToken}\n`);
+      } else if (/^(={2,6}\s*.+?\s*={2,6})[ \t]*(?:\r?\n|$)/m.test(working)) {
+        working = working.replace(/^(={2,6}\s*.+?\s*={2,6})[ \t]*(?:\r?\n|$)/m, `$1\n${blockToken}\n`);
+      } else {
+        working = `${blockToken}\n${working}`;
+      }
+    }
+
+    const fnCtx = {
+      defined: definedFootnotes,
+      ordered: [],
+      byKey: {},
+      named: {},
+      autoCounter: 0,
+      nextAuto() {
+        this.autoCounter += 1;
+        while (this.byKey[String(this.autoCounter)] || Object.prototype.hasOwnProperty.call(this.defined, String(this.autoCounter))) {
+          this.autoCounter += 1;
+        }
+        return String(this.autoCounter);
+      }
+    };
+
+    function registerFn(numKey, inlineBody) {
+      const key = String(numKey);
+      if (!fnCtx.byKey[key]) {
+        fnCtx.byKey[key] = {
+          num: key,
+          body: inlineBody !== undefined ? inlineBody : (fnCtx.defined[key] || ""),
+          renderedRef: false
+        };
+        fnCtx.ordered.push(fnCtx.byKey[key]);
+      } else if (inlineBody !== undefined && !fnCtx.byKey[key].body) {
+        fnCtx.byKey[key].body = inlineBody;
+      }
+      const isFirst = !fnCtx.byKey[key].renderedRef;
+      fnCtx.byKey[key].renderedRef = true;
+      const idAttr = isFirst ? ` id="fn-ref-${escapeHtml(key)}"` : "";
+      return `<sup class="footnote-ref"${idAttr} data-fn-num="${escapeHtml(key)}" data-fn="${escapeHtml(fnCtx.byKey[key].body)}">[${escapeHtml(key)}]</sup>`;
+    }
+
     function formatInline(text) {
-      let out = text
+      const fnTokens = [];
+      const replaced = String(text || "")
+        .replace(/\{([^{}]+)\}\[(\d+)\]/g, (_, phrase, num) => {
+          const idx = fnTokens.length;
+          fnTokens.push(registerFn(num));
+          return `${phrase}@@FN_${idx}@@`;
+        })
+        .replace(/\[\^(\d+)\]/g, (_, num) => {
+          const idx = fnTokens.length;
+          fnTokens.push(registerFn(num));
+          return `@@FN_${idx}@@`;
+        })
         .replace(/\[\*\^([^\s\]]+)\s+([^\]]+)\]/g, (_, name, fnBody) => {
-          const num = footnotes.length + 1;
-          footnotes.push(fnBody.trim());
-          namedFootnotes[name.trim()] = num;
-          return `@@FN_${num}@@`;
+          const idx = fnTokens.length;
+          const num = fnCtx.nextAuto();
+          fnCtx.named[name.trim()] = num;
+          fnTokens.push(registerFn(num, fnBody.trim()));
+          return `@@FN_${idx}@@`;
         })
         .replace(/\[\*@([^\]]+)\]/g, (_, name) => {
-          const num = namedFootnotes[name.trim()];
-          return num ? `@@FN_${num}@@` : `[*@${name}]`;
+          const num = fnCtx.named[name.trim()];
+          if (!num) return `[*@${name}]`;
+          const idx = fnTokens.length;
+          fnTokens.push(registerFn(num));
+          return `@@FN_${idx}@@`;
         })
         .replace(/\[\*\s*([^\]]+)\]/g, (_, fnBody) => {
-          const num = footnotes.length + 1;
-          footnotes.push(fnBody.trim());
-          return `@@FN_${num}@@`;
+          const idx = fnTokens.length;
+          const num = fnCtx.nextAuto();
+          fnTokens.push(registerFn(num, fnBody.trim()));
+          return `@@FN_${idx}@@`;
         });
 
-      out = escapeHtml(out);
-
-      out = out.replace(/&#39;&#39;&#39;((?:(?!&#39;&#39;&#39;).)+)&#39;&#39;&#39;/g, "<strong>$1</strong>");
-      out = out.replace(/&#39;&#39;((?:(?!&#39;&#39;).)+)&#39;&#39;/g, "<em>$1</em>");
-      out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
-      out = out.replace(/__([^_]+)__/g, "<u>$1</u>");
-      out = out.replace(/\^\^([^\^]+)\^\^/g, "<sup>$1</sup>");
-      out = out.replace(/,,([^,]+),,/g, "<sub>$1</sub>");
-
-      out = out.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => {
-        const cleanTarget = target.trim();
-        const cleanLabel = (label || cleanTarget).trim();
-        if (/^https?:\/\//i.test(cleanTarget)) {
-          return `<a class="ext-link" href="${escapeHtml(cleanTarget)}" target="_blank" rel="noopener noreferrer">${cleanLabel}</a>`;
-        }
-        const exists = Boolean(state.docs[cleanTarget]);
-        return `<a class="${exists ? "" : "wiki-missing"}" data-nav="${escapeHtml(cleanTarget)}">${cleanLabel}</a>`;
-      });
-
-      out = applyColorMarkup(out);
-
-      out = out.replace(/@@FN_(\d+)@@/g, (_, num) => {
-        const fnText = footnotes[Number(num) - 1] || "";
-        return `<sup class="footnote-ref" data-fn="${escapeHtml(fnText)}">[${num}]</sup>`;
-      });
-
+      let out = formatInlinePlainMarkup(replaced);
+      out = out.replace(/@@FN_(\d+)@@/g, (_, idx) => fnTokens[Number(idx)] || "");
       return out;
     }
 
@@ -500,11 +684,11 @@
         if (bm) {
           const blk = blocks[Number(bm[1])];
           if (blk.type === "custom") {
-            html += `<div class="custom-block-wrap" data-custom-token="${escapeHtml(blk.token)}">${renderCustomBlock(blk.token, blk.arg, { docs: state.docs, title: currentTitle })}</div>`;
+            html += `<div class="custom-block-wrap" data-custom-token="${escapeHtml(blk.token)}">${renderCustomBlock(blk.token, blk.arg, { docs: state.docs, title: currentTitle, fnCtx })}</div>`;
           } else if (blk.type === "folding") {
             const fid = `fold_${bm[1]}_${Math.random().toString(36).slice(2, 6)}`;
             html += `<div class="fold-block" data-fold-block="1">
-              <div class="fold-trigger" data-fold-target="${fid}">[ <span class="fold-title-txt">${escapeHtml(blk.title)}</span> · 펼치기 / 접기 ]</div>
+              <div class="fold-trigger" data-fold-target="${fid}">[ <span class="fold-title-txt">${escapeHtml(blk.title)}</span> · Expand / Collapse ]</div>
               <div class="fold-content" id="${fid}">${renderLines(blk.body)}</div>
             </div>`;
           }
@@ -531,7 +715,7 @@
           html += `<section class="wiki-section-block" data-sec-level="${hm[1].length}">
             <div class="wiki-heading ${hCls}" id="${escapeHtml(slug)}" data-sec-toggle="${secBodyId}">
               <span class="wiki-heading-left"><span class="sec-chevron">⌄</span> <span class="wiki-sec-num">${numLabel}</span> <span class="wiki-sec-title-text">${formatInline(rawTitle)}</span></span>
-              <a class="wiki-sec-edit" data-sec-edit="${escapeHtml(rawTitle)}">[편집]</a>
+              <a class="wiki-sec-edit" data-sec-edit="${escapeHtml(rawTitle)}">[Edit]</a>
             </div>
             <div class="wiki-sec-body" id="${secBodyId}">`;
           currentSecOpen = true;
@@ -610,14 +794,35 @@
     const firstHeadingIdx = working.search(/^={2,6}\s*.+?\s*={2,6}\s*$/m);
     let topHtml = "";
     let bodyHtml = "";
+    let infoboxHtml = "";
     if (firstHeadingIdx >= 0) {
       topHtml = renderLines(working.slice(0, firstHeadingIdx));
+      infoboxHtml = infoboxPayload ? renderIdolInfobox(infoboxPayload, state.docs, fnCtx) : "";
       bodyHtml = renderLines(working.slice(firstHeadingIdx));
     } else {
+      infoboxHtml = infoboxPayload ? renderIdolInfobox(infoboxPayload, state.docs, fnCtx) : "";
       bodyHtml = renderLines(working);
     }
 
-    return { topHtml, bodyHtml, toc, footnotes, infoboxPayload };
+    for (const [k, defBody] of Object.entries(definedFootnotes)) {
+      if (!fnCtx.byKey[k]) {
+        const entry = { num: k, body: defBody, renderedRef: false };
+        fnCtx.byKey[k] = entry;
+        fnCtx.ordered.push(entry);
+      }
+    }
+    fnCtx.ordered.sort((a, b) => {
+      const na = Number(a.num), nb = Number(b.num);
+      if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
+      return String(a.num).localeCompare(String(b.num));
+    });
+    const footnotes = fnCtx.ordered.map((fn) => ({
+      num: String(fn.num),
+      body: fn.body || "",
+      html: formatInlinePlainMarkup(fn.body || "")
+    }));
+
+    return { topHtml, bodyHtml, infoboxHtml, toc, footnotes, infoboxPayload };
   }
 
   /* ---------------- DOM -> Namumark Serializer ---------------- */
@@ -630,12 +835,15 @@
 
   function inlineNodeToNamumark(node) {
     if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent;
+      return node.textContent.replace(/\u200B/g, "");
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return "";
     const tag = node.tagName.toUpperCase();
     if (tag === "BR") return "\n";
     if (tag === "SUP" && node.classList.contains("footnote-ref")) {
+      if (node.dataset.fnNum) {
+        return `[^${node.dataset.fnNum}]`;
+      }
       const fn = node.dataset.fn || "";
       return `[* ${fn}]`;
     }
@@ -679,7 +887,40 @@
       }
       if (node.classList.contains("custom-block-wrap")) {
         const tok = node.dataset.customToken;
-        if (tok && tok !== "idol_nav" && tok !== "idol_infobox") {
+        const mgrid = node.querySelector(".member-grid-box");
+        if (mgrid) {
+          const headTitleEl = mgrid.querySelector(".member-grid-head-title") || mgrid.querySelector(".member-grid-head");
+          const cards = [...mgrid.querySelectorAll(".member-grid-card")].map((card) => {
+            const nameEl = card.querySelector(".member-grid-name");
+            const birthEl = card.querySelector(".member-grid-birth");
+            const flagsWrap = card.querySelector(".member-grid-flags");
+            const flagsInput = card.querySelector(".member-grid-flags-input");
+            const imgEl = card.querySelector(".member-grid-photo-img");
+            const rawFlags = flagsInput ? flagsInput.value.trim() : ((flagsWrap && flagsWrap.dataset.flags) || card.dataset.flags || "KR");
+            const photoUrl = imgEl ? imgEl.getAttribute("src") : (card.dataset.mgridPhoto || "");
+            const rawName = nameEl ? [...nameEl.childNodes].map((ch) => {
+              if (ch.nodeType === Node.ELEMENT_NODE && ch.tagName === "A") return ch.textContent;
+              return inlineNodeToNamumark(ch);
+            }).join("").replace(/\u200B/g, "").trim() : "Member";
+            const rawBirth = birthEl ? [...birthEl.childNodes].map(inlineNodeToNamumark).join("").replace(/\u200B/g, "").trim() : "";
+            return {
+              name: rawName || "Member",
+              birth: rawBirth,
+              flags: rawFlags || "KR",
+              photoUrl: photoUrl || ""
+            };
+          });
+          const rawTitle = headTitleEl
+            ? [...headTitleEl.childNodes].map(inlineNodeToNamumark).join("").replace(/\u200B/g, "").trim()
+            : "Members";
+          const gridPayload = {
+            title: rawTitle || "Members",
+            accent: mgrid.style.getPropertyValue("--mgrid-accent").trim() || "#1d76bf",
+            textColor: mgrid.style.getPropertyValue("--mgrid-text").trim() || "#ffffff",
+            members: cards
+          };
+          out.push(`{{{#!member_grid\n${JSON.stringify(gridPayload, null, 2)}\n}}}`);
+        } else if (tok && tok !== "idol_nav" && tok !== "idol_infobox") {
           out.push(`{{{#!${tok}}}}`);
         }
         continue;
@@ -687,7 +928,7 @@
       if (node.classList.contains("fold-block")) {
         const titleEl = node.querySelector(".fold-title-txt");
         const contentEl = node.querySelector(".fold-content");
-        const fTitle = (titleEl ? titleEl.textContent : "펼치기").trim();
+        const fTitle = (titleEl ? titleEl.textContent : "Expand").trim();
         const fBody = contentEl ? blockContainerToNamumark(contentEl) : "";
         out.push(`{{{#!folding ${fTitle}\n${fBody}\n}}}`);
         continue;
@@ -812,7 +1053,7 @@
 
     if (isPageEditMode) {
       tickerEl.innerHTML = `<div style="width:100%;">
-        <div class="sidebar-edit-hint">실시간 검색어 직접 편집</div>
+        <div class="sidebar-edit-hint">Edit Trending Searches</div>
         ${top10.map((item, idx) => `
           <div class="trending-edit-row">
             <span class="trending-rank-num">${idx + 1}</span>
@@ -829,7 +1070,7 @@
         : "";
       dropEl.innerHTML = `<div class="side-card-head"><span class="side-card-head-left">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21V9h8v12M3 21v-6h5M16 21v-9h5"/></svg>
-        ${escapeHtml(state.trendingTitle || "실시간 검색어")}</span></div>` +
+        ${escapeHtml(state.trendingTitle || "Trending Searches")}</span></div>` +
         top10.map((item, idx) => `<div class="trending-row">
           <span class="trending-rank-num">${idx + 1}</span>
           <a data-nav="${escapeHtml(item.keyword)}">${escapeHtml(item.keyword)}</a>
@@ -888,23 +1129,24 @@
     renderSidebar();
 
     const main = document.getElementById("mainCard");
-    const siteName = state.siteName || "바다위키";
+    if (main) main.dataset.mgridDeleted = "";
+    const siteName = state.siteName || "Badawiki";
     document.title = siteName;
     main.innerHTML = `
       <div class="empty-welcome-box">
-        <h1 style="margin:0 0 8px;font-size:24px;">${escapeHtml(siteName)}에 오신 것을 환영합니다</h1>
-        <p style="color:var(--text-muted);margin:0 0 18px;">현재 데이터베이스에 저장된 문서가 아직 없습니다. 아래에서 첫 번째 위키 문서를 작성해 보세요.</p>
+        <h1 style="margin:0 0 8px;font-size:24px;">Welcome to ${escapeHtml(siteName)}</h1>
+        <p style="color:var(--text-muted);margin:0 0 18px;">No documents exist in the database yet. Create your first wiki page below.</p>
         <div class="empty-welcome-controls">
-          <input class="form-input" id="firstDocTitleInput" placeholder="새 문서 제목 입력 (예: 아이브, 에스파, 내 문서)" style="flex:1;min-width:210px;" />
-          <select class="form-input" id="firstDocTemplateSelect" style="width:150px;">
-            <option value="team">아이돌 팀 양식</option>
-            <option value="idol">개인 멤버 양식</option>
-            <option value="blank">빈 문서 양식</option>
+          <input class="form-input" id="firstDocTitleInput" placeholder="Enter document title (e.g. IVE, aespa, My Group)" style="flex:1;min-width:210px;" />
+          <select class="form-input" id="firstDocTemplateSelect" style="width:165px;">
+            <option value="team">Idol Group Template</option>
+            <option value="idol">Solo Member Template</option>
+            <option value="blank">Blank Document</option>
           </select>
         </div>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-          <button type="button" class="btn-primary" id="startFirstDocBtn">✨ 첫 문서 작성하기</button>
-          <button type="button" class="btn-secondary" id="seedSampleDocsBtn">기본 샘플 문서 불러오기</button>
+          <button type="button" class="btn-primary" id="startFirstDocBtn">✨ Create First Page</button>
+          <button type="button" class="btn-secondary" id="seedSampleDocsBtn">Load Sample Documents</button>
         </div>
       </div>
     `;
@@ -939,9 +1181,9 @@
           saveState();
           renderSidebar();
           route();
-          showToast("저장되었습니다");
+          showToast("Saved!");
         } catch (err) {
-          openModal("불러오기 실패", `샘플 문서 업로드 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+          openModal("Load Failed", `An error occurred while uploading sample documents.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
         }
       });
     };
@@ -963,7 +1205,7 @@
     const stars = doc ? doc.stars : 0;
     const starText = stars >= 1000 ? (stars / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(stars);
     const openDiscuss = hasOpenDiscussion(title);
-    const updatedText = doc ? doc.updatedAt : "새 문서";
+    const updatedText = doc ? doc.updatedAt : "New Page";
     const logoUrl = opts.logoUrl || "";
     const titleColorStyle = doc && doc.titleColor ? ` style="color:${escapeHtml(doc.titleColor)};"` : "";
 
@@ -971,34 +1213,34 @@
       <div class="doc-header">
         <div class="doc-title-area">
           <div class="doc-title-row">
-            ${logoUrl ? `<img class="team-logo-img doc-title-logo" id="docTitleLogoImg" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(title)} 로고" />` : ""}
+            ${logoUrl ? `<img class="team-logo-img doc-title-logo" id="docTitleLogoImg" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(title)} Logo" />` : ""}
             <h1 id="editableDocTitle"${titleColorStyle}>${escapeHtml(title)}</h1>
           </div>
-          <div class="doc-meta-time">${doc ? `최근 수정 시각: ${escapeHtml(updatedText)}` : "아직 생성되지 않은 문서입니다."}</div>
+          <div class="doc-meta-time">${doc ? `Last edited: ${escapeHtml(updatedText)}` : "This page has not been created yet."}</div>
         </div>
         <div class="doc-actions">
-          <button class="doc-act-btn ${doc && doc.starredByUser ? "star-active" : ""}" id="starDocBtn" title="즐겨찾기">
+          <button class="doc-act-btn ${doc && doc.starredByUser ? "star-active" : ""}" id="starDocBtn" title="Star">
             <span class="star-badge">${starText}</span>
             ${doc && doc.starredByUser ? "★" : "☆"}
           </button>
-          <button class="doc-act-btn ${activeView === "edit" || activeView === "source" ? "active-tab" : ""}" id="editDocBtn" title="클릭하면 홈페이지 전체를 바로 편집할 수 있습니다">
+          <button class="doc-act-btn ${activeView === "edit" || activeView === "source" ? "active-tab" : ""}" id="editDocBtn" title="Click to edit the entire page inline">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            ${isProtected ? "편집 🔒" : activeView === "edit" ? "편집 중" : "편집"}
+            ${isProtected ? "Edit 🔒" : activeView === "edit" ? "Editing" : "Edit"}
           </button>
           <button class="doc-act-btn ${activeView === "discuss" ? "active-tab" : ""} ${openDiscuss ? "has-discussion" : ""}" id="discussDocBtn">
-            토론
+            Discuss
           </button>
           <button class="doc-act-btn ${activeView === "history" || activeView === "diff" ? "active-tab" : ""}" id="historyDocBtn">
-            역사
+            History
           </button>
           <div class="nav-dropdown-wrap">
-            <button class="doc-act-btn" id="moreDocMenuBtn" title="더 보기">⋮</button>
+            <button class="doc-act-btn" id="moreDocMenuBtn" title="More">⋮</button>
             <div class="dropdown-menu right" id="docMoreDropdown">
-              <button class="dropdown-item" id="actNewTeamBtn">✨ 새 아이돌 팀 만들기</button>
-              <button class="dropdown-item" id="actSourceEditBtn">마크업 소스 편집</button>
-              <button class="dropdown-item" id="actBacklinksBtn">역링크 (여기를 가리키는 문서)</button>
-              <button class="dropdown-item" id="actRawBtn">원본 보기 (RAW)</button>
-              <button class="dropdown-item" id="actAclBtn">ACL 보호 설정 (${isProtected ? "잠금됨" : "전체 허용"})</button>
+              <button class="dropdown-item" id="actNewTeamBtn">✨ Create New Idol Group</button>
+              <button class="dropdown-item" id="actSourceEditBtn">Source Editor</button>
+              <button class="dropdown-item" id="actBacklinksBtn">Backlinks</button>
+              <button class="dropdown-item" id="actRawBtn">View Raw Source</button>
+              <button class="dropdown-item" id="actAclBtn">ACL Protection (${isProtected ? "Protected" : "Public"})</button>
             </div>
           </div>
         </div>
@@ -1013,23 +1255,25 @@
     renderSidebar();
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const doc = state.docs[title];
     const fromRedirect = query.get("from");
     const revParam = query.get("rev");
-    const siteName = state.siteName || "바다위키";
+    const siteName = state.siteName || "Badawiki";
 
     if (!doc) {
+      currentFootnotesMap = {};
       document.title = `${title} - ${siteName}`;
       main.innerHTML = `
         ${renderDocHeader(title, "view", null)}
         <div style="border:1px solid var(--border-main);padding:24px;border-radius:4px;background:var(--bg-subtle);text-align:center;">
-          <h2 style="margin-top:0;">해당 문서를 찾을 수 없습니다.</h2>
-          <p style="color:var(--text-muted);">'<strong>${escapeHtml(title)}</strong>' 문서는 아직 존재하지 않습니다. 아이돌 팀 또는 개인 양식으로 바로 작성해 보세요.</p>
+          <h2 style="margin-top:0;">Document Not Found</h2>
+          <p style="color:var(--text-muted);">'<strong>${escapeHtml(title)}</strong>' does not exist yet. Start writing using an idol group, solo member, or blank template.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;">
-            <button class="btn-primary" id="createNewTeamDocBtn">새 아이돌 팀 양식으로 만들기</button>
-            <button class="btn-secondary" id="createNewIdolDocBtn">개인 멤버 양식으로 만들기</button>
-            <button class="btn-secondary" id="createNewDocBtn">빈 문서로 만들기</button>
-            <button class="btn-secondary" id="searchFullTextBtn">본문에서 '${escapeHtml(title)}' 검색</button>
+            <button class="btn-primary" id="createNewTeamDocBtn">Create Idol Group Page</button>
+            <button class="btn-secondary" id="createNewIdolDocBtn">Create Solo Member Page</button>
+            <button class="btn-secondary" id="createNewDocBtn">Create Blank Page</button>
+            <button class="btn-secondary" id="searchFullTextBtn">Search for '${escapeHtml(title)}'</button>
           </div>
         </div>
       `;
@@ -1049,27 +1293,32 @@
     const headerLogoUrl = (parsed.infoboxPayload && parsed.infoboxPayload.logoUrl) || (navPayload && navPayload.logoUrl) || "";
     document.title = `${title} - ${siteName}`;
 
+    currentFootnotesMap = {};
+    parsed.footnotes.forEach((fn) => {
+      currentFootnotesMap[fn.num] = fn.html;
+    });
+
     const catHtml = cats.length > 0
       ? `<div class="category-bar">
           <div class="category-links">
-            <span style="font-weight:700;color:var(--text-muted);">분류:</span>
+            <span style="font-weight:700;color:var(--text-muted);">Categories:</span>
             ${cats.slice(0, 6).map((c, idx) => `${idx > 0 ? '<span class="cat-sep">|</span>' : ""}<a data-special-cat="${escapeHtml(c)}">${escapeHtml(c)}</a>`).join("")}
             ${cats.length > 6 ? `<span id="extraCats" style="display:none;">${cats.slice(6).map((c) => `<span class="cat-sep">|</span> <a data-special-cat="${escapeHtml(c)}">${escapeHtml(c)}</a>`).join(" ")}</span>` : ""}
           </div>
-          ${cats.length > 6 ? `<button class="cat-more-btn" id="toggleCatsBtn">더 보기</button>` : ""}
+          ${cats.length > 6 ? `<button class="cat-more-btn" id="toggleCatsBtn">More</button>` : ""}
         </div>`
       : "";
 
     const tocHtml = parsed.toc.length > 0
       ? `<div class="toc-box">
-          <div class="toc-header" id="tocToggleBtn"><span>목차</span><span>⌄</span></div>
+          <div class="toc-header" id="tocToggleBtn"><span>Table of Contents</span><span>⌄</span></div>
           <ul class="toc-list" id="tocList">
             ${parsed.toc.map((t) => `<li class="toc-item toc-lvl-${Math.min(t.level, 3)}"><a href="#${escapeHtml(t.slug)}" data-scroll-to="${escapeHtml(t.slug)}">${escapeHtml(t.numLabel)}</a> ${applyColorMarkup(escapeHtml(t.title))}</li>`).join("")}
           </ul>
         </div>`
       : "";
 
-    const infoboxHtml = parsed.infoboxPayload ? renderIdolInfobox(parsed.infoboxPayload, state.docs) : "";
+    const infoboxHtml = parsed.infoboxHtml || "";
 
     const splitSection = (parsed.toc.length > 0 || infoboxHtml)
       ? `<div class="article-top-split">
@@ -1079,23 +1328,29 @@
       : "";
 
     const footnotesHtml = parsed.footnotes.length > 0
-      ? `<div class="footnotes-section">
-          <strong>각주</strong>
-          <ol>${parsed.footnotes.map((fn) => `<li>${escapeHtml(fn)}</li>`).join("")}</ol>
+      ? `<div class="footnotes-section" id="docFootnotesSection">
+          <ul class="footnotes-list">
+            ${parsed.footnotes.map((fn) => `
+              <li class="footnote-list-item" id="fn-item-${escapeHtml(fn.num)}">
+                <a class="footnote-back-num" data-fn-back="${escapeHtml(fn.num)}" title="Jump back to reference">[${escapeHtml(fn.num)}]</a>
+                <span class="footnote-item-text">${fn.html || `<span style="color:var(--text-muted);">(No footnote description)</span>`}</span>
+              </li>
+            `).join("")}
+          </ul>
         </div>`
       : "";
 
     main.innerHTML = `
       ${renderDocHeader(title, "view", doc, { logoUrl: headerLogoUrl })}
-      ${fromRedirect ? `<div class="redirect-banner"><strong>${escapeHtml(fromRedirect)}</strong>에서 넘어왔습니다. (<a data-nav-raw-redir="${escapeHtml(fromRedirect)}">넘겨주기 문서 편집</a>)</div>` : ""}
-      ${revParam ? `<div class="redirect-banner">현재 과거 리비전 <strong>r${targetRev.rev}</strong> (${targetRev.createdAt})을(를) 열람하고 있습니다. <a data-nav="${escapeHtml(title)}">최신 버전으로 이동</a></div>` : ""}
+      ${fromRedirect ? `<div class="redirect-banner">Redirected from <strong>${escapeHtml(fromRedirect)}</strong>. (<a data-nav-raw-redir="${escapeHtml(fromRedirect)}">Edit redirect</a>)</div>` : ""}
+      ${revParam ? `<div class="redirect-banner">Viewing past revision <strong>r${targetRev.rev}</strong> (${targetRev.createdAt}). <a data-nav="${escapeHtml(title)}">View latest revision</a></div>` : ""}
       ${catHtml}
       ${parsed.topHtml}
       ${splitSection}
       ${parsed.bodyHtml}
       ${footnotesHtml}
       <footer class="doc-footer">
-        ${state.customFooterHtml || `이 저작물은 <strong>CC BY-NC-SA 2.0 KR</strong>에 따라 이용할 수 있습니다. (단, 라이선스가 명시된 일부 문서 및 삽화 제외)<br>기여하신 문서의 저작권은 각 기여자에게 있으며, 각 기여자는 기여하신 부분의 저작권을 갖습니다. · <em>${escapeHtml(siteName)}</em>`}
+        ${state.customFooterHtml || `This content is available under <strong>CC BY-NC-SA 2.0</strong> unless otherwise noted.<br>Copyright belongs to each contributor. · <em>${escapeHtml(siteName)}</em>`}
       </footer>
     `;
 
@@ -1106,7 +1361,7 @@
         const ex = document.getElementById("extraCats");
         const open = ex.style.display === "inline";
         ex.style.display = open ? "none" : "inline";
-        toggleCats.textContent = open ? "더 보기" : "접기";
+        toggleCats.textContent = open ? "More" : "Less";
       };
     }
     const tocBtn = document.getElementById("tocToggleBtn");
@@ -1131,6 +1386,7 @@
     if (sideRecEl) sideRecEl.setAttribute("contenteditable", "true");
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const doc = state.docs[title];
     const tplParam = query.get("template");
     const secParam = query.get("section");
@@ -1140,7 +1396,7 @@
         ? createIdolTeamTemplate(title)
         : tplParam === "idol"
           ? createIdolTemplate(title)
-          : `[[분류:대한민국의 걸그룹]]\n== 개요 ==\n'''${title}'''에 대한 설명을 작성하세요.\n\n== 활동 ==\n여기에 활동 내역을 입력합니다.\n\n== 여담 ==\n여기에 여담을 입력합니다.`;
+          : `[[Category:K-Pop Group]]\n== Overview ==\nWrite an introduction about '''${title}'''.\n\n== Activities ==\nDescribe activities here.\n\n== Trivia ==\nAdd trivia here.`;
 
     const cats = extractCategories(rawContent);
     const parsed = parseWikiDocument(rawContent, title);
@@ -1149,79 +1405,99 @@
     pendingEditInfoboxLogoUrl = (parsed.infoboxPayload && parsed.infoboxPayload.logoUrl) || "";
     pendingEditImageUrl = parsed.infoboxPayload ? (parsed.infoboxPayload.imageUrl || "") : "";
     pendingEditPhotoMeta = parsed.infoboxPayload ? {
-      groupLabel: parsed.infoboxPayload.groupLabel || (parsed.infoboxPayload.isTeam ? "걸그룹" : "K-POP"),
+      groupLabel: parsed.infoboxPayload.groupLabel || (parsed.infoboxPayload.isTeam ? "GIRL GROUP" : "K-POP"),
       photoTitle: parsed.infoboxPayload.photoTitle || parsed.infoboxPayload.name || title,
       engName: parsed.infoboxPayload.engName || "",
       isTeam: Boolean(parsed.infoboxPayload.isTeam),
       imagePosition: parsed.infoboxPayload.imagePosition || "center",
       lastSyncedHeaderName: parsed.infoboxPayload.name || title
     } : null;
-    const siteName = state.siteName || "바다위키";
-    document.title = `${title} (전체 편집 중) - ${siteName}`;
+    const siteName = state.siteName || "Badawiki";
+    document.title = `${title} (Editing) - ${siteName}`;
 
     const catEditorHtml = `
       <div class="category-bar" id="editableCategoryBar">
         <div class="category-links" id="editableCatList">
-          <span style="font-weight:700;color:var(--text-muted);">분류:</span>
+          <span style="font-weight:700;color:var(--text-muted);">Categories:</span>
           ${cats.map((c) => `
             <span class="edit-cat-chip">
               <span class="edit-cat-text" contenteditable="true">${escapeHtml(c)}</span>
-              <button type="button" class="edit-chip-remove" title="분류 삭제">×</button>
+              <button type="button" class="edit-chip-remove" title="Delete category">×</button>
             </span>
           `).join("")}
-          <button type="button" class="edit-inline-add-btn" id="addCatChipBtn">+ 분류 추가</button>
+          <button type="button" class="edit-inline-add-btn" id="addCatChipBtn">+ Add Category</button>
         </div>
       </div>
     `;
 
     const tocHtml = `
       <div class="toc-box" id="editableTocBox">
-        <div class="toc-header"><span>목차 (드래그 순서 · 추가/삭제)</span></div>
+        <div class="toc-header"><span>Table of Contents (Drag to Reorder · Add / Remove)</span></div>
         <ul class="toc-list" id="editableTocList"></ul>
-        <button type="button" class="edit-inline-add-btn" id="addTocSectionBtn" style="margin-top:8px;width:100%;">+ 목차 추가</button>
+        <button type="button" class="edit-inline-add-btn" id="addTocSectionBtn" style="margin-top:8px;width:100%;">+ Add Section</button>
       </div>
     `;
 
-    const infoboxHtml = parsed.infoboxPayload ? renderIdolInfobox(parsed.infoboxPayload, state.docs) : "";
+    const infoboxHtml = parsed.infoboxHtml || "";
+
+    const editFootnotesHtml = `
+      <div class="footnotes-section" id="editableFootnotesSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <span style="font-size:12.5px;font-weight:700;color:var(--text-muted);">Footnotes (Bottom of Page · Not listed in TOC) — Tip: type {text or clause}[1] while editing</span>
+          <button type="button" class="edit-inline-add-btn" id="addFootnoteRowBtn">+ Add Footnote Row</button>
+        </div>
+        <div id="editableFootnotesList">
+          ${parsed.footnotes.map((fn) => `
+            <div class="footnote-edit-row" data-fn-num="${escapeHtml(fn.num)}">
+              <span class="footnote-edit-num">[${escapeHtml(fn.num)}]</span>
+              <span class="footnote-edit-body" contenteditable="true" data-placeholder="Enter footnote text...">${escapeHtml(fn.body || "")}</span>
+              <button type="button" class="edit-chip-remove fn-row-remove" title="Delete footnote">×</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
 
     main.innerHTML = `
       <div class="full-edit-banner">
         <div class="full-edit-banner-top">
-          <div class="full-edit-badge">✏️ 전체 페이지 편집 모드 — 제목, 글자색, 목차 순서, 로고, 프레임, 본문까지 직접 수정하세요</div>
+          <div class="full-edit-badge">✏️ Full-Page Edit Mode — Edit titles, colors, TOC order, logos, footnotes, member cards, and body directly</div>
           <div class="full-edit-controls">
-            <button type="button" class="btn-xs" id="addSectionBtn">+ 문단 추가</button>
-            ${!infoboxHtml ? `<button type="button" class="btn-xs" id="addInfoboxBtn">+ 아이돌 팀 인포박스 추가</button>` : ""}
-            <button type="button" class="btn-xs" id="newIdolPromptBtn">✨ 새 아이돌 팀 만들기</button>
-            <button type="button" class="btn-xs" id="switchToSourceBtn">📝 소스 편집</button>
-            <button type="button" class="btn-xs" id="fullCancelBtn">취소</button>
-            <button type="button" class="btn-xs primary" id="fullSaveBtn">💾 전체 저장</button>
+            <button type="button" class="btn-xs" id="addSectionBtn">+ Section</button>
+            <button type="button" class="btn-xs" id="addFootnoteBtn">+ Footnote</button>
+            <button type="button" class="btn-xs" id="addMemberGridBtn">+ Member Grid</button>
+            ${!infoboxHtml ? `<button type="button" class="btn-xs" id="addInfoboxBtn">+ Idol Infobox</button>` : ""}
+            <button type="button" class="btn-xs" id="newIdolPromptBtn">✨ New Idol Group</button>
+            <button type="button" class="btn-xs" id="switchToSourceBtn">📝 Source Editor</button>
+            <button type="button" class="btn-xs" id="fullCancelBtn">Cancel</button>
+            <button type="button" class="btn-xs primary" id="fullSaveBtn">💾 Save All</button>
           </div>
         </div>
         <div class="full-edit-banner-bottom">
-          <input class="form-input" id="fullEditSummaryInput" type="text" placeholder="편집 요약을 입력하세요 (예: 프로필 및 활동 내용 수정)" style="flex:1;min-width:220px;padding:5px 10px;" />
+          <input class="form-input" id="fullEditSummaryInput" type="text" placeholder="Enter edit summary (e.g. Updated profile, member cards, and footnotes)" style="flex:1;min-width:220px;padding:5px 10px;" />
         </div>
         <div class="full-edit-color-bar">
-          <div class="color-tool-group" title="편집 중인 텍스트를 드래그해 선택한 뒤 색상을 적용하세요">
-            <span>선택 글자색:</span>
+          <div class="color-tool-group" title="Highlight text first, then apply a text color">
+            <span>Text Color:</span>
             <input type="color" class="color-tool-input" id="selTextColorInput" value="#d94862" />
-            <button type="button" class="btn-xs" id="applySelTextColorBtn">적용</button>
-            <button type="button" class="btn-xs" id="clearSelTextColorBtn">초기화</button>
+            <button type="button" class="btn-xs" id="applySelTextColorBtn">Apply</button>
+            <button type="button" class="btn-xs" id="clearSelTextColorBtn">Reset</button>
           </div>
-          <div class="color-tool-group" title="사이트 전체 기본 본문 글자색 변경">
-            <span>전체 글자색:</span>
+          <div class="color-tool-group" title="Change global body text color across the wiki">
+            <span>Global Text:</span>
             <input type="color" class="color-tool-input" id="globalTextColorInput" value="${escapeHtml(state.customTextColor || "#212529")}" />
-            <button type="button" class="btn-xs" id="resetGlobalTextColorBtn">기본</button>
+            <button type="button" class="btn-xs" id="resetGlobalTextColorBtn">Default</button>
           </div>
-          <div class="color-tool-group" title="링크 및 목차 번호 색상 변경">
-            <span>링크·번호색:</span>
+          <div class="color-tool-group" title="Change global link and section number color">
+            <span>Link / Accent:</span>
             <input type="color" class="color-tool-input" id="globalLinkColorInput" value="${escapeHtml(state.customLinkColor || "#0275d8")}" />
-            <button type="button" class="btn-xs" id="resetGlobalLinkColorBtn">기본</button>
+            <button type="button" class="btn-xs" id="resetGlobalLinkColorBtn">Default</button>
           </div>
         </div>
       </div>
 
       ${renderDocHeader(title, "edit", doc, { logoUrl: pendingEditInfoboxLogoUrl || pendingEditNavLogoUrl })}
-      ${doc && doc.acl === "protected" ? `<div class="redirect-banner">이 문서는 <strong>ACL 보호</strong> 상태입니다. (우측 ⋮ 메뉴에서 ACL 해제 후 저장하거나 토론을 이용하세요.)</div>` : ""}
+      ${doc && doc.acl === "protected" ? `<div class="redirect-banner">This document is <strong>ACL Protected</strong>. (Disable ACL protection in the ⋮ menu before saving, or submit an edit request on Discuss.)</div>` : ""}
       ${catEditorHtml}
       <div id="editableTopArea">${parsed.topHtml}</div>
       <div class="article-top-split" id="editableSplitArea">
@@ -1229,16 +1505,19 @@
         ${infoboxHtml}
       </div>
       <div id="editableBodyArea">${parsed.bodyHtml}</div>
+      ${editFootnotesHtml}
       <footer class="doc-footer" id="editableFooter" contenteditable="true">
-        ${state.customFooterHtml || `이 저작물은 <strong>CC BY-NC-SA 2.0 KR</strong>에 따라 이용할 수 있습니다. (단, 라이선스가 명시된 일부 문서 및 삽화 제외)<br>기여하신 문서의 저작권은 각 기여자에게 있으며, 각 기여자는 기여하신 부분의 저작권을 갖습니다. · <em>${escapeHtml(siteName)}</em>`}
+        ${state.customFooterHtml || `This content is available under <strong>CC BY-NC-SA 2.0</strong> unless otherwise noted.<br>Copyright belongs to each contributor. · <em>${escapeHtml(siteName)}</em>`}
       </footer>
       <input type="file" id="infoboxPhotoFileInput" accept="image/*" style="display:none;" />
       <input type="file" id="teamLogoFileInput" accept="image/*" style="display:none;" />
+      <input type="file" id="memberGridPhotoInput" accept="image/*" style="display:none;" />
     `;
 
     bindDocHeaderEvents(title, doc);
     activateInlineEditors(main);
     bindEditColorControls();
+    bindFootnoteEditControls(main);
 
     if (secParam) {
       const targetHeading = [...main.querySelectorAll(".wiki-sec-title-text")].find((el) => el.textContent.trim() === secParam);
@@ -1251,7 +1530,7 @@
     document.getElementById("addCatChipBtn").onclick = () => {
       const chip = document.createElement("span");
       chip.className = "edit-cat-chip";
-      chip.innerHTML = `<span class="edit-cat-text" contenteditable="true">새 분류</span><button type="button" class="edit-chip-remove" title="분류 삭제">×</button>`;
+      chip.innerHTML = `<span class="edit-cat-text" contenteditable="true">New Category</span><button type="button" class="edit-chip-remove" title="Delete category">×</button>`;
       document.getElementById("editableCatList").insertBefore(chip, document.getElementById("addCatChipBtn"));
       const txtEl = chip.querySelector(".edit-cat-text");
       txtEl.focus();
@@ -1269,12 +1548,12 @@
       secEl.dataset.secUid = uid;
       secEl.innerHTML = `
         <div class="wiki-heading wiki-h2">
-          <span class="wiki-heading-left"><span class="sec-chevron">⌄</span> <span class="wiki-sec-num">${secCount}.</span> <span class="wiki-sec-title-text" contenteditable="true">새 문단</span></span>
+          <span class="wiki-heading-left"><span class="sec-chevron">⌄</span> <span class="wiki-sec-num">${secCount}.</span> <span class="wiki-sec-title-text" contenteditable="true">New Section</span></span>
           <span style="display:inline-flex;gap:6px;align-items:center;">
-            <button type="button" class="sec-remove-btn">문단 삭제</button>
+            <button type="button" class="sec-remove-btn">Delete Section</button>
           </span>
         </div>
-        <div class="wiki-sec-body" id="${newId}" contenteditable="true"><p style="margin:6px 0 10px;">여기에 새 문단 내용을 입력하세요.</p></div>
+        <div class="wiki-sec-body" id="${newId}" contenteditable="true"><p style="margin:6px 0 10px;">Enter content for this section here.</p></div>
       `;
       bodyArea.appendChild(secEl);
       bindRemoveButtons(secEl);
@@ -1291,6 +1570,41 @@
     document.getElementById("addSectionBtn").onclick = () => addNewSection(false);
     document.getElementById("addTocSectionBtn").onclick = () => addNewSection(true);
 
+    const addGridBtn = document.getElementById("addMemberGridBtn");
+    if (addGridBtn) {
+      addGridBtn.onclick = () => {
+        const bodyArea = document.getElementById("editableBodyArea");
+        if (!bodyArea) return;
+        const defaultAccent = document.getElementById("infoboxAccentColorInput")?.value || "#1d76bf";
+        const gridPayload = {
+          title,
+          accent: defaultAccent,
+          textColor: "#ffffff",
+          members: [
+            { name: "Member 1", birth: "2007. 07. 06. (Age 19)", flags: "KR | US", photoUrl: "" },
+            { name: "Member 2", birth: "September 4, 2007 (Age 19)", flags: "AU", photoUrl: "" },
+            { name: "Member 3", birth: "November 9, 2010 (Age 16)", flags: "KR", photoUrl: "" }
+          ]
+        };
+        const wrap = document.createElement("div");
+        wrap.className = "custom-block-wrap";
+        wrap.dataset.customToken = "member_grid";
+        wrap.innerHTML = renderMemberGrid(gridPayload, state.docs);
+
+        const sections = [...bodyArea.querySelectorAll(":scope > .wiki-section-block")];
+        const memberSec = sections.find((s) => /member|멤버/i.test(s.querySelector(".wiki-sec-title-text")?.textContent || ""));
+        const targetContainer = memberSec ? memberSec.querySelector(".wiki-sec-body") : (sections[0]?.querySelector(".wiki-sec-body") || bodyArea);
+        if (targetContainer) {
+          const mainCard = document.getElementById("mainCard");
+          if (mainCard) mainCard.dataset.mgridDeleted = "";
+          targetContainer.prepend(wrap);
+          const gridBox = wrap.querySelector(".member-grid-box");
+          if (gridBox) activateMemberGridEditor(gridBox, main);
+          wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      };
+    }
+
     const addInfoBtn = document.getElementById("addInfoboxBtn");
     if (addInfoBtn) {
       addInfoBtn.onclick = () => {
@@ -1299,7 +1613,7 @@
         pendingEditInfoboxLogoUrl = "";
         pendingEditPhotoMeta = null;
         const splitArea = document.getElementById("editableSplitArea");
-        splitArea.insertAdjacentHTML("beforeend", renderIdolInfobox(tplParsed.infoboxPayload, state.docs));
+        splitArea.insertAdjacentHTML("beforeend", tplParsed.infoboxHtml || renderIdolInfobox(tplParsed.infoboxPayload, state.docs));
         addInfoBtn.remove();
         activateInlineEditors(main);
       };
@@ -1335,7 +1649,13 @@
 
   function bindRemoveButtons(scopeEl) {
     scopeEl.querySelectorAll(".edit-chip-remove").forEach((btn) => {
-      btn.onclick = () => btn.closest(".edit-cat-chip, .idol-member-chip")?.remove();
+      if (btn.classList.contains("fn-row-remove")) {
+        btn.onclick = () => btn.closest(".footnote-edit-row")?.remove();
+      } else if (btn.classList.contains("mgrid-card-del")) {
+        btn.onclick = () => btn.closest(".member-grid-card")?.remove();
+      } else {
+        btn.onclick = () => btn.closest(".edit-cat-chip, .idol-member-chip")?.remove();
+      }
     });
     scopeEl.querySelectorAll(".edit-row-remove").forEach((btn) => {
       btn.onclick = () => btn.closest("tr")?.remove();
@@ -1346,6 +1666,210 @@
         rebuildEditableToc(document.getElementById("mainCard"));
       };
     });
+  }
+
+  function getNextEditableFootnoteNum() {
+    const nums = [];
+    document.querySelectorAll("#editableFootnotesList .footnote-edit-row").forEach((r) => {
+      const n = Number(r.dataset.fnNum);
+      if (!Number.isNaN(n)) nums.push(n);
+    });
+    document.querySelectorAll('#mainCard sup.footnote-ref[data-fn-num]').forEach((s) => {
+      const n = Number(s.dataset.fnNum);
+      if (!Number.isNaN(n)) nums.push(n);
+    });
+    return nums.length ? Math.max(...nums) + 1 : 1;
+  }
+
+  function ensureEditableFootnoteRow(numKey, shouldFocus = false) {
+    const list = document.getElementById("editableFootnotesList");
+    if (!list) return null;
+    const key = String(numKey);
+    let row = [...list.querySelectorAll(".footnote-edit-row")].find((r) => r.dataset.fnNum === key);
+    if (!row) {
+      row = document.createElement("div");
+      row.className = "footnote-edit-row";
+      row.dataset.fnNum = key;
+      row.innerHTML = `
+        <span class="footnote-edit-num">[${escapeHtml(key)}]</span>
+        <span class="footnote-edit-body" contenteditable="true" data-placeholder="Enter footnote text..."></span>
+        <button type="button" class="edit-chip-remove fn-row-remove" title="Delete footnote">×</button>
+      `;
+      const existingRows = [...list.querySelectorAll(".footnote-edit-row")];
+      const nextSibling = existingRows.find((r) => Number(r.dataset.fnNum) > Number(key));
+      if (nextSibling) list.insertBefore(row, nextSibling);
+      else list.appendChild(row);
+      bindRemoveButtons(row);
+    }
+    if (shouldFocus) {
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      const bodyEl = row.querySelector(".footnote-edit-body");
+      if (bodyEl) bodyEl.focus();
+    }
+    return row;
+  }
+
+  function convertCurlyFootnotesInTextNodes(rootEl, keepCaret = true) {
+    if (!rootEl || rootEl.closest("#editableFootnotesSection")) return false;
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+    const matches = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      const parentEl = node.parentElement;
+      if (!parentEl || parentEl.closest("sup.footnote-ref") || parentEl.closest("#editableFootnotesSection")) continue;
+      if (/\{[^{}]+\}\[\d+\]/.test(node.nodeValue || "")) {
+        matches.push(node);
+      }
+    }
+    if (!matches.length) return false;
+
+    const sel = window.getSelection();
+    const anchorNode = sel && sel.rangeCount ? sel.anchorNode : null;
+    let lastInsertedAfter = null;
+
+    matches.forEach((textNode) => {
+      const text = textNode.nodeValue || "";
+      const re = /\{([^{}]+)\}\[(\d+)\]/g;
+      const frag = document.createDocumentFragment();
+      let lastIdx = 0;
+      let m;
+      let nodeLastAfter = null;
+      const hadCaret = keepCaret && anchorNode === textNode;
+
+      while ((m = re.exec(text)) !== null) {
+        const before = text.slice(lastIdx, m.index);
+        if (before) frag.appendChild(document.createTextNode(before));
+        frag.appendChild(document.createTextNode(m[1]));
+
+        const num = m[2];
+        const sup = document.createElement("sup");
+        sup.className = "footnote-ref";
+        sup.dataset.fnNum = num;
+        sup.textContent = `[${num}]`;
+        frag.appendChild(sup);
+        ensureEditableFootnoteRow(num, false);
+
+        lastIdx = m.index + m[0].length;
+        nodeLastAfter = sup;
+      }
+
+      const tail = text.slice(lastIdx);
+      const tailNode = document.createTextNode(tail || (hadCaret ? "\u200B" : ""));
+      if (tail || hadCaret) frag.appendChild(tailNode);
+
+      const parent = textNode.parentNode;
+      if (parent) {
+        parent.replaceChild(frag, textNode);
+        if (hadCaret && nodeLastAfter) {
+          lastInsertedAfter = tailNode.parentNode ? tailNode : nodeLastAfter;
+        }
+      }
+    });
+
+    if (keepCaret && lastInsertedAfter && sel) {
+      const range = document.createRange();
+      if (lastInsertedAfter.nodeType === Node.TEXT_NODE) {
+        const offset = lastInsertedAfter.nodeValue === "\u200B" ? 1 : 0;
+        range.setStart(lastInsertedAfter, offset);
+      } else {
+        range.setStartAfter(lastInsertedAfter);
+      }
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      lastEditableRange = range.cloneRange();
+    }
+    return true;
+  }
+
+  function convertBlockCurlyFootnotesFallback(rootEl) {
+    if (!rootEl || rootEl.closest("#editableFootnotesSection")) return;
+    convertCurlyFootnotesInTextNodes(rootEl, false);
+    const re = /\{([^{}]+)\}\[(\d+)\]/g;
+    if (!re.test(rootEl.textContent || "")) return;
+    // Handle multi-node clauses such as {[[Link]] or '''bold'''}[1]
+    const rawMarkup = [...rootEl.childNodes].map(inlineNodeToNamumark).join("");
+    if (!/\{([^{}]+)\}\[(\d+)\]/.test(rawMarkup)) return;
+    rootEl.innerHTML = rootEl.innerHTML.replace(/\{([^{}]+)\}\[(\d+)\]/g, (_, innerHtml, num) => {
+      ensureEditableFootnoteRow(num, false);
+      return `${innerHtml}<sup class="footnote-ref" data-fn-num="${escapeHtml(num)}">[${escapeHtml(num)}]</sup>`;
+    });
+  }
+
+  function bindFootnoteEditControls(main) {
+    const scope = main || document.getElementById("mainCard");
+    if (!scope) return;
+
+    const addRowBtn = document.getElementById("addFootnoteRowBtn");
+    if (addRowBtn) {
+      addRowBtn.onclick = () => {
+        const nextNum = getNextEditableFootnoteNum();
+        ensureEditableFootnoteRow(nextNum, true);
+      };
+    }
+
+    const addFnBtn = document.getElementById("addFootnoteBtn");
+    if (addFnBtn) {
+      addFnBtn.onmousedown = (e) => e.preventDefault();
+      addFnBtn.onclick = () => {
+        const nextNum = getNextEditableFootnoteNum();
+        const sel = window.getSelection();
+        let range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        if (range) {
+          const anchorEl = range.commonAncestorContainer.nodeType === 1
+            ? range.commonAncestorContainer
+            : range.commonAncestorContainer.parentElement;
+          if (!anchorEl || !anchorEl.closest('[contenteditable="true"]') || anchorEl.closest("#editableFootnotesSection")) {
+            range = null;
+          }
+        }
+        if (!range && lastEditableRange) {
+          const lEl = lastEditableRange.commonAncestorContainer.nodeType === 1
+            ? lastEditableRange.commonAncestorContainer
+            : lastEditableRange.commonAncestorContainer.parentElement;
+          if (lEl && lEl.closest('[contenteditable="true"]') && !lEl.closest("#editableFootnotesSection")) {
+            range = lastEditableRange.cloneRange();
+          }
+        }
+        const sup = document.createElement("sup");
+        sup.className = "footnote-ref";
+        sup.dataset.fnNum = String(nextNum);
+        sup.textContent = `[${nextNum}]`;
+
+        if (range) {
+          range.collapse(false);
+          range.insertNode(sup);
+          range.setStartAfter(sup);
+          range.collapse(true);
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          ensureEditableFootnoteRow(nextNum, true);
+          showToast(`Footnote [${nextNum}] added — write details at the bottom`);
+        } else {
+          ensureEditableFootnoteRow(nextNum, true);
+          showToast(`Footnote row [${nextNum}] created — use {text}[${nextNum}] anywhere to link it`);
+        }
+      };
+    }
+
+    if (scope.dataset.curlyFnBound !== "1") {
+      scope.dataset.curlyFnBound = "1";
+      scope.addEventListener("input", (e) => {
+        if (!isPageEditMode) return;
+        const ce = e.target.closest('[contenteditable="true"]');
+        if (!ce || ce.closest("#editableFootnotesSection")) return;
+        convertCurlyFootnotesInTextNodes(ce, true);
+      });
+      scope.addEventListener("focusout", (e) => {
+        if (!isPageEditMode) return;
+        const ce = e.target.closest('[contenteditable="true"]');
+        if (!ce || ce.closest("#editableFootnotesSection")) return;
+        convertBlockCurlyFootnotesFallback(ce);
+      });
+    }
+    bindRemoveButtons(scope);
   }
 
   function bindEditColorControls() {
@@ -1382,7 +1906,7 @@
     function applySelectionColor(hexColor) {
       const sel = restoreSelectionInEditable();
       if (!sel || sel.isCollapsed) {
-        showToast("먼저 색을 바꿀 텍스트를 마우스로 드래그해 선택하세요");
+        showToast("Select some text first to apply a color");
         return;
       }
       const range = sel.getRangeAt(0);
@@ -1553,20 +2077,20 @@
       }
 
       const titleEl = sec.querySelector(".wiki-sec-title-text");
-      const titleHtml = titleEl ? titleEl.innerHTML : "제목";
+      const titleHtml = titleEl ? titleEl.innerHTML : "Untitled";
       rowsHtml.push(`
         <li class="toc-edit-row toc-lvl-${Math.min(level, 3)}" draggable="true" data-sec-uid="${escapeHtml(uid)}">
-          <span class="drag-handle" title="드래그하여 목차 순서 변경">⋮⋮</span>
-          <button type="button" class="toc-lvl-btn" data-lvl-delta="-1" title="상위 목차로">◀</button>
-          <button type="button" class="toc-lvl-btn" data-lvl-delta="1" title="하위 목차로">▶</button>
+          <span class="drag-handle" title="Drag to reorder section">⋮⋮</span>
+          <button type="button" class="toc-lvl-btn" data-lvl-delta="-1" title="Promote heading">◀</button>
+          <button type="button" class="toc-lvl-btn" data-lvl-delta="1" title="Demote heading">▶</button>
           <span class="toc-num-label">${escapeHtml(numLabel)}</span>
           <span class="toc-edit-title" contenteditable="true">${titleHtml}</span>
-          <button type="button" class="edit-chip-remove toc-del-btn" title="목차 및 문단 삭제">×</button>
+          <button type="button" class="edit-chip-remove toc-del-btn" title="Delete section">×</button>
         </li>
       `);
     });
 
-    tocList.innerHTML = rowsHtml.join("") || `<li style="color:var(--text-muted);font-size:12.5px;padding:4px 0;">등록된 목차가 없습니다. 아래 버튼으로 추가하세요.</li>`;
+    tocList.innerHTML = rowsHtml.join("") || `<li style="color:var(--text-muted);font-size:12.5px;padding:4px 0;">No sections yet. Click "+ Add Section" below.</li>`;
 
     tocList.querySelectorAll(".toc-edit-row").forEach((row) => {
       const uid = row.dataset.secUid;
@@ -1630,7 +2154,7 @@
         if (!img) {
           img = document.createElement("img");
           img.className = "team-logo-img nav-logo";
-          img.alt = "팀 로고";
+          img.alt = "Team Logo";
           navWrap.prepend(img);
         }
         img.src = pendingEditNavLogoUrl;
@@ -1648,7 +2172,7 @@
         if (!img) {
           img = document.createElement("img");
           img.className = "team-logo-img infobox-logo";
-          img.alt = "팀 로고";
+          img.alt = "Team Logo";
           infoWrap.prepend(img);
         }
         img.src = pendingEditInfoboxLogoUrl;
@@ -1668,7 +2192,7 @@
           img = document.createElement("img");
           img.className = "team-logo-img doc-title-logo";
           img.id = "docTitleLogoImg";
-          img.alt = "팀 로고";
+          img.alt = "Team Logo";
           titleRow.prepend(img);
         }
         img.src = effectiveLogo;
@@ -1745,12 +2269,12 @@
 
     const promptLogoUrlFor = (target) => {
       const currentUrl = target === "nav" ? pendingEditNavLogoUrl : pendingEditInfoboxLogoUrl;
-      openModal("팀 로고 이미지 URL 입력", `
-        <p style="margin-top:0;">팀명 옆에 표시할 로고 이미지 주소를 입력하세요.</p>
+      openModal("Enter Team Logo URL", `
+        <p style="margin-top:0;">Enter the image URL for the logo shown next to the team name.</p>
         <input class="form-input" id="modalLogoUrlInput" type="url" value="${escapeHtml(/^https?:\/\//i.test(currentUrl) ? currentUrl : "")}" placeholder="https://example.com/logo.png" />
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-          <button type="button" class="btn-secondary" id="cancelLogoUrlModalBtn">취소</button>
-          <button type="button" class="btn-primary" id="applyLogoUrlModalBtn">적용</button>
+          <button type="button" class="btn-secondary" id="cancelLogoUrlModalBtn">Cancel</button>
+          <button type="button" class="btn-primary" id="applyLogoUrlModalBtn">Apply</button>
         </div>
       `);
       document.getElementById("cancelLogoUrlModalBtn").onclick = () => closeModal();
@@ -1782,13 +2306,13 @@
       if (navHead && !navHead.querySelector("#navAccentColorInput")) {
         navHead.insertAdjacentHTML("beforeend", `
           <div class="header-edit-controls">
-            <span>배경색:</span>
+            <span>Bg:</span>
             <input type="color" id="navAccentColorInput" value="${escapeHtml(navPayload.accent || "#00a495")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
-            <span>글자색:</span>
+            <span>Text:</span>
             <input type="color" id="navTextColorInput" value="${escapeHtml(navPayload.textColor || "#ffffff")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
-            <button type="button" class="btn-xs" id="uploadNavLogoBtn">🏷️ 로고</button>
-            <button type="button" class="btn-xs" id="urlNavLogoBtn" title="로고 URL 입력">🔗</button>
-            <button type="button" class="btn-xs" id="clearNavLogoBtn" style="display:${pendingEditNavLogoUrl ? "inline-block" : "none"};">로고 ×</button>
+            <button type="button" class="btn-xs" id="uploadNavLogoBtn">🏷️ Logo</button>
+            <button type="button" class="btn-xs" id="urlNavLogoBtn" title="Enter Logo URL">🔗</button>
+            <button type="button" class="btn-xs" id="clearNavLogoBtn" style="display:${pendingEditNavLogoUrl ? "inline-block" : "none"};">Logo ×</button>
           </div>
         `);
         document.getElementById("navAccentColorInput").oninput = (e) => {
@@ -1813,12 +2337,12 @@
           <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;" id="editableNavMembers">
             ${members.map((m) => `
               <span class="edit-cat-chip idol-member-chip" draggable="true">
-                <span class="drag-handle" title="드래그하여 멤버 순서 변경">⋮⋮</span>
+                <span class="drag-handle" title="Drag to reorder members">⋮⋮</span>
                 <span class="edit-nav-member-text" contenteditable="true">${escapeHtml(m)}</span>
-                <button type="button" class="edit-chip-remove" title="멤버 삭제">×</button>
+                <button type="button" class="edit-chip-remove" title="Remove member">×</button>
               </span>
             `).join("")}
-            <button type="button" class="edit-inline-add-btn" id="addNavMemberBtn">+ 멤버</button>
+            <button type="button" class="edit-inline-add-btn" id="addNavMemberBtn">+ Member</button>
           </div>
         `;
         const navMembersEl = document.getElementById("editableNavMembers");
@@ -1827,7 +2351,7 @@
           const chip = document.createElement("span");
           chip.className = "edit-cat-chip idol-member-chip";
           chip.setAttribute("draggable", "true");
-          chip.innerHTML = `<span class="drag-handle" title="드래그하여 멤버 순서 변경">⋮⋮</span><span class="edit-nav-member-text" contenteditable="true">새 멤버</span><button type="button" class="edit-chip-remove" title="멤버 삭제">×</button>`;
+          chip.innerHTML = `<span class="drag-handle" title="Drag to reorder members">⋮⋮</span><span class="edit-nav-member-text" contenteditable="true">New Member</span><button type="button" class="edit-chip-remove" title="Remove member">×</button>`;
           navMembersEl.insertBefore(chip, document.getElementById("addNavMemberBtn"));
           bindRemoveButtons(chip);
           chip.querySelector(".edit-nav-member-text").focus();
@@ -1842,7 +2366,7 @@
       try { infoPayload = JSON.parse(infobox.dataset.idolInfobox || "{}"); } catch (_) {}
       if (!pendingEditPhotoMeta) {
         pendingEditPhotoMeta = {
-          groupLabel: infoPayload.groupLabel || (infoPayload.isTeam ? "걸그룹" : "K-POP"),
+          groupLabel: infoPayload.groupLabel || (infoPayload.isTeam ? "GIRL GROUP" : "K-POP"),
           photoTitle: infoPayload.photoTitle || infoPayload.name || "",
           engName: infoPayload.engName || "",
           isTeam: Boolean(infoPayload.isTeam),
@@ -1872,13 +2396,13 @@
       if (headerEl && !headerEl.querySelector("#infoboxAccentColorInput")) {
         headerEl.insertAdjacentHTML("beforeend", `
           <div class="header-edit-controls">
-            <span>강조색:</span>
+            <span>Accent:</span>
             <input type="color" id="infoboxAccentColorInput" value="${escapeHtml(infoPayload.accent || "#00a495")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
-            <span>글자색:</span>
+            <span>Text:</span>
             <input type="color" id="infoboxTextColorInput" value="${escapeHtml(infoPayload.textColor || "#ffffff")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
-            <button type="button" class="btn-xs" id="uploadInfoboxLogoBtn">🏷️ 로고</button>
-            <button type="button" class="btn-xs" id="urlInfoboxLogoBtn" title="로고 URL 입력">🔗</button>
-            <button type="button" class="btn-xs" id="clearInfoboxLogoBtn" style="display:${pendingEditInfoboxLogoUrl ? "inline-block" : "none"};">로고 ×</button>
+            <button type="button" class="btn-xs" id="uploadInfoboxLogoBtn">🏷️ Logo</button>
+            <button type="button" class="btn-xs" id="urlInfoboxLogoBtn" title="Enter Logo URL">🔗</button>
+            <button type="button" class="btn-xs" id="clearInfoboxLogoBtn" style="display:${pendingEditInfoboxLogoUrl ? "inline-block" : "none"};">Logo ×</button>
           </div>
         `);
         document.getElementById("infoboxAccentColorInput").oninput = (e) => {
@@ -1903,20 +2427,20 @@
         photoWrap.setAttribute("tabindex", "-1");
         photoWrap.insertAdjacentHTML("beforeend", `
           <div class="infobox-url-inline" id="photoUrlInlineBox">
-            <input class="form-input" id="photoUrlInlineInput" type="url" placeholder="이미지 주소(https://...) 입력" style="padding:4px 8px;font-size:12.5px;" />
-            <button type="button" class="btn-xs primary" id="applyPhotoUrlBtn">적용</button>
-            <button type="button" class="btn-xs" id="cancelPhotoUrlBtn">닫기</button>
+            <input class="form-input" id="photoUrlInlineInput" type="url" placeholder="Enter image URL (https://...)" style="padding:4px 8px;font-size:12.5px;" />
+            <button type="button" class="btn-xs primary" id="applyPhotoUrlBtn">Apply</button>
+            <button type="button" class="btn-xs" id="cancelPhotoUrlBtn">Close</button>
           </div>
           <div class="infobox-photo-edit-bar">
-            <button type="button" class="btn-xs" id="changePhotoUrlBtn">🖼️ 이미지 URL</button>
-            <button type="button" class="btn-xs" id="uploadPhotoFileBtn">📁 파일 업로드</button>
+            <button type="button" class="btn-xs" id="changePhotoUrlBtn">🖼️ Image URL</button>
+            <button type="button" class="btn-xs" id="uploadPhotoFileBtn">📁 Upload File</button>
             <button type="button" class="btn-xs" id="toggleSilhouetteModeBtn"></button>
-            <select class="infobox-pos-select" id="photoPositionSelect" title="사진 세로 위치 맞춤">
-              <option value="top">위치: 상단</option>
-              <option value="center">위치: 중앙</option>
-              <option value="bottom">위치: 하단</option>
+            <select class="infobox-pos-select" id="photoPositionSelect" title="Vertical photo crop alignment">
+              <option value="top">Align: Top</option>
+              <option value="center">Align: Center</option>
+              <option value="bottom">Align: Bottom</option>
             </select>
-            <button type="button" class="btn-xs" id="resetPhotoBtn">↺ 기본 프로필</button>
+            <button type="button" class="btn-xs" id="resetPhotoBtn">↺ Default</button>
           </div>
         `);
 
@@ -2005,23 +2529,23 @@
           if (th) th.setAttribute("contenteditable", "true");
           if (td) td.setAttribute("contenteditable", "true");
           if (!tr.querySelector(".infobox-row-drag")) {
-            tr.insertAdjacentHTML("afterbegin", `<td class="infobox-row-drag"><span class="drag-handle" title="드래그하여 항목 순서 변경">⋮⋮</span></td>`);
+            tr.insertAdjacentHTML("afterbegin", `<td class="infobox-row-drag"><span class="drag-handle" title="Drag to reorder rows">⋮⋮</span></td>`);
           }
           if (!tr.querySelector(".infobox-row-actions")) {
-            tr.insertAdjacentHTML("beforeend", `<td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="행 삭제">×</button></td>`);
+            tr.insertAdjacentHTML("beforeend", `<td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="Delete row">×</button></td>`);
           }
         });
         enableDragReorder(tbody, "tr", null, false);
         if (!infobox.querySelector("#addInfoboxRowBtn")) {
           infobox.insertAdjacentHTML("beforeend", `
             <div style="padding:6px 8px;text-align:center;border-top:1px solid var(--border-main);background:var(--bg-subtle);">
-              <button type="button" class="edit-inline-add-btn" id="addInfoboxRowBtn">+ 프로필 항목 추가</button>
+              <button type="button" class="edit-inline-add-btn" id="addInfoboxRowBtn">+ Add Profile Row</button>
             </div>
           `);
           document.getElementById("addInfoboxRowBtn").onclick = () => {
             const tr = document.createElement("tr");
             tr.setAttribute("draggable", "true");
-            tr.innerHTML = `<td class="infobox-row-drag"><span class="drag-handle" title="드래그하여 항목 순서 변경">⋮⋮</span></td><th contenteditable="true">항목</th><td contenteditable="true">내용 입력</td><td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="행 삭제">×</button></td>`;
+            tr.innerHTML = `<td class="infobox-row-drag"><span class="drag-handle" title="Drag to reorder rows">⋮⋮</span></td><th contenteditable="true">Label</th><td contenteditable="true">Enter value</td><td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="Delete row">×</button></td>`;
             tbody.appendChild(tr);
             bindRemoveButtons(tr);
             tr.querySelector("th").focus();
@@ -2030,13 +2554,18 @@
       }
     }
 
+    // Member Intro Grids editing
+    main.querySelectorAll(".member-grid-box").forEach((gridBox) => {
+      activateMemberGridEditor(gridBox, main);
+    });
+
     // Sections & Body editing + TOC Sync
     main.querySelectorAll(".wiki-section-block").forEach((sec) => {
       const titleTxt = sec.querySelector(".wiki-sec-title-text");
       if (titleTxt) titleTxt.setAttribute("contenteditable", "true");
       const editLink = sec.querySelector(".wiki-sec-edit");
       if (editLink) {
-        editLink.outerHTML = `<button type="button" class="sec-remove-btn">문단 삭제</button>`;
+        editLink.outerHTML = `<button type="button" class="sec-remove-btn">Delete Section</button>`;
       }
       const secBody = sec.querySelector(".wiki-sec-body");
       if (secBody) {
@@ -2064,7 +2593,7 @@
       const tools = document.createElement("div");
       tools.className = "table-edit-tools";
       tools.setAttribute("contenteditable", "false");
-      tools.innerHTML = `<button type="button" class="edit-inline-add-btn" data-tbl-add="1">+ 표 행 추가</button><button type="button" class="btn-xs" data-tbl-del="1">- 마지막 행 삭제</button>`;
+      tools.innerHTML = `<button type="button" class="edit-inline-add-btn" data-tbl-add="1">+ Add Row</button><button type="button" class="btn-xs" data-tbl-del="1">- Remove Last Row</button>`;
       tbl.insertAdjacentElement("afterend", tools);
       tools.querySelector("[data-tbl-add]").onclick = () => {
         const firstRow = tbl.querySelector("tr");
@@ -2072,7 +2601,7 @@
         const tr = document.createElement("tr");
         for (let c = 0; c < colCount; c++) {
           const td = document.createElement("td");
-          td.textContent = c === 0 ? "항목" : "내용";
+          td.textContent = c === 0 ? "Item" : "Value";
           tr.appendChild(td);
         }
         (tbl.querySelector("tbody") || tbl).appendChild(tr);
@@ -2095,6 +2624,209 @@
 
     syncTeamLogosInEditView(main);
     bindRemoveButtons(main);
+  }
+
+  function setMemberCardPhoto(card, url) {
+    if (!card) return;
+    card.dataset.mgridPhoto = url || "";
+    const wrap = card.querySelector(".member-grid-photo-wrap");
+    if (!wrap) return;
+    const oldMedia = wrap.querySelector(".member-grid-photo-img, .member-grid-photo-placeholder");
+    const html = url
+      ? `<img class="member-grid-photo-img" src="${escapeHtml(url)}" alt="Member Photo" />`
+      : `<div class="member-grid-photo-placeholder"><span>No Photo</span></div>`;
+    if (oldMedia) {
+      oldMedia.outerHTML = html;
+    } else {
+      wrap.insertAdjacentHTML("afterbegin", html);
+    }
+    const clrBtn = wrap.querySelector(".mgrid-photo-clear-btn");
+    if (clrBtn) clrBtn.style.display = url ? "inline-block" : "none";
+  }
+
+  function activateSingleMemberCard(card) {
+    if (!card || card.dataset.cardEditBound === "1") return;
+    card.dataset.cardEditBound = "1";
+    card.setAttribute("draggable", "true");
+
+    if (!card.querySelector(".member-grid-card-edit-bar")) {
+      card.insertAdjacentHTML("afterbegin", `
+        <div class="member-grid-card-edit-bar" contenteditable="false">
+          <span class="drag-handle" title="Drag to reorder member card">⋮⋮</span>
+          <button type="button" class="edit-chip-remove mgrid-card-del" title="Remove member card">×</button>
+        </div>
+      `);
+    }
+
+    const nameEl = card.querySelector(".member-grid-name");
+    if (nameEl) {
+      const link = nameEl.querySelector("a");
+      if (link) {
+        const frag = document.createDocumentFragment();
+        while (link.firstChild) frag.appendChild(link.firstChild);
+        link.replaceWith(frag);
+      }
+      nameEl.setAttribute("contenteditable", "true");
+    }
+
+    const birthEl = card.querySelector(".member-grid-birth");
+    if (birthEl) {
+      birthEl.setAttribute("contenteditable", "true");
+    }
+
+    const photoWrap = card.querySelector(".member-grid-photo-wrap");
+    if (photoWrap && !photoWrap.querySelector(".member-grid-photo-btns")) {
+      const hasPhoto = Boolean(card.dataset.mgridPhoto || photoWrap.querySelector(".member-grid-photo-img"));
+      photoWrap.insertAdjacentHTML("beforeend", `
+        <div class="member-grid-photo-btns" contenteditable="false">
+          <button type="button" class="btn-xs mgrid-photo-upload-btn" title="Upload photo file">📷</button>
+          <button type="button" class="btn-xs mgrid-photo-url-btn" title="Enter photo URL">🔗</button>
+          <button type="button" class="btn-xs mgrid-photo-clear-btn" title="Clear photo" style="display:${hasPhoto ? "inline-block" : "none"};">×</button>
+        </div>
+      `);
+
+      const openFileUpload = () => {
+        const input = document.getElementById("memberGridPhotoInput");
+        if (!input) return;
+        input.onchange = (e) => {
+          const file = e.target.files?.[0];
+          input.value = "";
+          if (!file || !file.type.startsWith("image/")) return;
+          readImageFileAsDataUrl(file, (dataUrl) => setMemberCardPhoto(card, dataUrl));
+        };
+        input.click();
+      };
+
+      photoWrap.onclick = (e) => {
+        if (e.target.closest("button")) return;
+        openFileUpload();
+      };
+      photoWrap.ondragover = (e) => {
+        e.preventDefault();
+        photoWrap.classList.add("is-dragover");
+      };
+      photoWrap.ondragleave = () => photoWrap.classList.remove("is-dragover");
+      photoWrap.ondrop = (e) => {
+        e.preventDefault();
+        photoWrap.classList.remove("is-dragover");
+        const file = e.dataTransfer?.files?.[0];
+        if (file && file.type.startsWith("image/")) {
+          readImageFileAsDataUrl(file, (dataUrl) => setMemberCardPhoto(card, dataUrl));
+        }
+      };
+
+      photoWrap.querySelector(".mgrid-photo-upload-btn").onclick = (e) => {
+        e.stopPropagation();
+        openFileUpload();
+      };
+      photoWrap.querySelector(".mgrid-photo-url-btn").onclick = (e) => {
+        e.stopPropagation();
+        const cur = card.dataset.mgridPhoto || "";
+        openModal("Member Photo URL", `
+          <p style="margin-top:0;">Enter the image URL for this member's portrait card.</p>
+          <input class="form-input" id="mgridCardUrlInput" type="url" value="${escapeHtml(/^https?:\/\//i.test(cur) ? cur : "")}" placeholder="https://example.com/member.jpg" />
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+            <button type="button" class="btn-secondary" id="cancelMgridUrlBtn">Cancel</button>
+            <button type="button" class="btn-primary" id="applyMgridUrlBtn">Apply</button>
+          </div>
+        `);
+        document.getElementById("cancelMgridUrlBtn").onclick = () => closeModal();
+        document.getElementById("applyMgridUrlBtn").onclick = () => {
+          const val = document.getElementById("mgridCardUrlInput").value.trim();
+          closeModal();
+          if (val) setMemberCardPhoto(card, val);
+        };
+      };
+      photoWrap.querySelector(".mgrid-photo-clear-btn").onclick = (e) => {
+        e.stopPropagation();
+        setMemberCardPhoto(card, "");
+      };
+    }
+
+    const flagsWrap = card.querySelector(".member-grid-flags");
+    if (flagsWrap && !flagsWrap.querySelector(".member-grid-flags-input")) {
+      const currentFlags = flagsWrap.dataset.flags || "KR";
+      flagsWrap.setAttribute("contenteditable", "false");
+      flagsWrap.innerHTML = `
+        <div class="member-grid-flags-preview">${renderFlagIcons(currentFlags)}</div>
+        <input type="text" class="member-grid-flags-input" value="${escapeHtml(currentFlags)}" placeholder="e.g. KR | US" title="Country codes: KR, US, AU, JP, CN, GB, CA, TH, VN, TW, PH, ID, FR, DE" />
+      `;
+      const input = flagsWrap.querySelector(".member-grid-flags-input");
+      const preview = flagsWrap.querySelector(".member-grid-flags-preview");
+      input.oninput = () => {
+        const val = input.value.trim();
+        flagsWrap.dataset.flags = val;
+        preview.innerHTML = renderFlagIcons(val);
+      };
+    }
+
+    bindRemoveButtons(card);
+  }
+
+  function activateMemberGridEditor(gridBox, main) {
+    if (!gridBox) return;
+    const customWrap = gridBox.closest(".custom-block-wrap");
+    if (customWrap) customWrap.setAttribute("contenteditable", "false");
+
+    const headEl = gridBox.querySelector(".member-grid-head");
+    if (headEl && !headEl.querySelector(".mgrid-accent-input")) {
+      const existingTitleHtml = headEl.innerHTML;
+      headEl.innerHTML = `<span class="member-grid-head-title" contenteditable="true">${existingTitleHtml}</span>`;
+      const accentVal = gridBox.style.getPropertyValue("--mgrid-accent").trim() || "#1d76bf";
+      const textVal = gridBox.style.getPropertyValue("--mgrid-text").trim() || "#ffffff";
+      headEl.insertAdjacentHTML("beforeend", `
+        <div class="header-edit-controls" contenteditable="false">
+          <span>Accent:</span>
+          <input type="color" class="mgrid-accent-input" value="${escapeHtml(normalizeColorToHex(accentVal) || "#1d76bf")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+          <span>Text:</span>
+          <input type="color" class="mgrid-text-input" value="${escapeHtml(normalizeColorToHex(textVal) || "#ffffff")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+          <button type="button" class="btn-xs mgrid-delete-btn">Delete Grid</button>
+        </div>
+      `);
+      headEl.querySelector(".mgrid-accent-input").oninput = (e) => {
+        gridBox.style.setProperty("--mgrid-accent", e.target.value);
+      };
+      headEl.querySelector(".mgrid-text-input").oninput = (e) => {
+        gridBox.style.setProperty("--mgrid-text", e.target.value);
+      };
+      headEl.querySelector(".mgrid-delete-btn").onclick = () => {
+        const mainCard = document.getElementById("mainCard");
+        if (mainCard) mainCard.dataset.mgridDeleted = "1";
+        (customWrap || gridBox).remove();
+      };
+    }
+
+    const cellsEl = gridBox.querySelector(".member-grid-cells");
+    if (cellsEl) {
+      cellsEl.querySelectorAll(".member-grid-card").forEach((card) => activateSingleMemberCard(card));
+      enableDragReorder(cellsEl, ".member-grid-card", null, true);
+    }
+
+    if (!gridBox.querySelector(".member-grid-footer-tools")) {
+      gridBox.insertAdjacentHTML("beforeend", `
+        <div class="member-grid-footer-tools" contenteditable="false">
+          <button type="button" class="edit-inline-add-btn mgrid-add-card-btn">+ Add Member Card</button>
+        </div>
+      `);
+      gridBox.querySelector(".mgrid-add-card-btn").onclick = () => {
+        if (!cellsEl) return;
+        const cardHtml = `
+          <div class="member-grid-card" data-mgrid-photo="">
+            <div class="member-grid-photo-wrap"><div class="member-grid-photo-placeholder"><span>No Photo</span></div></div>
+            <div class="member-grid-name">New Member</div>
+            <div class="member-grid-birth">2007. 01. 01. (Age 19)</div>
+            <div class="member-grid-flags" data-flags="KR">${renderFlagIcons("KR")}</div>
+          </div>
+        `;
+        const tmp = document.createElement("div");
+        tmp.innerHTML = cardHtml.trim();
+        const newCard = tmp.firstElementChild;
+        cellsEl.appendChild(newCard);
+        activateSingleMemberCard(newCard);
+        newCard.querySelector(".member-grid-name")?.focus();
+      };
+    }
+    if (main) bindFootnoteEditControls(main);
   }
 
   function readImageFileAsDataUrl(file, callback) {
@@ -2176,14 +2908,14 @@
 
     const hasCustomImage = Boolean(pendingEditImageUrl);
     const stageHtml = `
-      <div class="infobox-photo-stage" id="infoboxPhotoStage" title="클릭하거나 이미지를 끌어다 놓아 사진 변경">
+      <div class="infobox-photo-stage" id="infoboxPhotoStage" title="Click or drag an image to change photo">
         ${svgIdolPortrait(updatedInfo, { hideText: !hasCustomImage })}
-        <span class="infobox-photo-drop-hint">📷 클릭 · 드래그로 사진 변경</span>
+        <span class="infobox-photo-drop-hint">📷 Click or Drag Photo</span>
         ${hasCustomImage ? "" : `
-          <span class="portrait-edit-badge" id="editablePhotoGroupLabel" contenteditable="true" title="배지 문구 직접 수정">${escapeHtml(updatedInfo.groupLabel || "GIRL GROUP")}</span>
+          <span class="portrait-edit-badge" id="editablePhotoGroupLabel" contenteditable="true" title="Edit badge label">${escapeHtml(updatedInfo.groupLabel || "GIRL GROUP")}</span>
           <div class="portrait-edit-bottom">
-            <div class="portrait-edit-title" id="editablePhotoTitle" contenteditable="true" title="사진 제목 직접 수정">${escapeHtml(updatedInfo.photoTitle || updatedInfo.name || "")}</div>
-            <div class="portrait-edit-sub" id="editablePhotoEng" contenteditable="true" title="사진 부제목 직접 수정">${escapeHtml(updatedInfo.engName || "")}</div>
+            <div class="portrait-edit-title" id="editablePhotoTitle" contenteditable="true" title="Edit photo title">${escapeHtml(updatedInfo.photoTitle || updatedInfo.name || "")}</div>
+            <div class="portrait-edit-sub" id="editablePhotoEng" contenteditable="true" title="Edit photo subtitle">${escapeHtml(updatedInfo.engName || "")}</div>
           </div>
         `}
       </div>
@@ -2206,7 +2938,7 @@
     const resetBtn = photoWrap.querySelector("#resetPhotoBtn");
     if (silBtn) {
       silBtn.style.display = hasCustomImage ? "none" : "inline-block";
-      silBtn.textContent = meta.isTeam ? "👥 단체 실루엣" : "👤 개인 실루엣";
+      silBtn.textContent = meta.isTeam ? "👥 Group Silhouette" : "👤 Solo Silhouette";
     }
     if (posSel) posSel.style.display = hasCustomImage ? "inline-block" : "none";
     if (resetBtn) resetBtn.style.display = hasCustomImage ? "inline-block" : "none";
@@ -2239,7 +2971,7 @@
     if (imgEl) {
       imgEl.onerror = () => {
         const hint = newStage.querySelector(".infobox-photo-drop-hint");
-        if (hint) hint.textContent = "⚠️ 이미지를 불러올 수 없습니다 (클릭하여 재선택)";
+        if (hint) hint.textContent = "⚠️ Failed to load image (click to re-upload)";
       };
     }
 
@@ -2256,9 +2988,16 @@
 
   function saveFullPageEdits(origTitle, doc) {
     if (doc && doc.acl === "protected") {
-      openModal("편집 권한 부족 (ACL)", "이 문서는 보호 설정되어 있습니다. 우측 ⋮ 메뉴에서 ACL을 해제하거나 토론에서 편집 요청을 작성해 주세요.");
+      openModal("Permission Denied (ACL)", "This document is ACL-protected. Disable ACL protection from the ⋮ menu or submit an edit request on the Discuss page.");
       return;
     }
+
+    // Flush any pending {text}[n] patterns before serializing
+    document.querySelectorAll('#mainCard [contenteditable="true"]').forEach((el) => {
+      if (!el.closest("#editableFootnotesSection")) {
+        convertBlockCurlyFootnotesFallback(el);
+      }
+    });
 
     // 1. Save Site Chrome & Sidebar Trending Edits
     const brandTitleEl = document.getElementById("brandTitleText");
@@ -2298,7 +3037,7 @@
     const cats = [...document.querySelectorAll("#editableCatList .edit-cat-text")]
       .map((el) => el.textContent.trim())
       .filter(Boolean);
-    const catLine = cats.map((c) => `[[분류:${c}]]`).join("");
+    const catLine = cats.map((c) => `[[Category:${c}]]`).join("");
 
     const chunks = [];
     if (catLine) chunks.push(catLine);
@@ -2311,7 +3050,7 @@
       const navTitleEl = navbox.querySelector(".idol-navbox-title");
       const navSubEl = navbox.querySelector(".idol-navbox-subhead");
       const navData = {
-        title: (navTitleEl ? [...navTitleEl.childNodes].map(inlineNodeToNamumark).join("").trim() : "") || origNav.title || "그룹",
+        title: (navTitleEl ? [...navTitleEl.childNodes].map(inlineNodeToNamumark).join("").trim() : "") || origNav.title || "Group",
         subtitle: navSubEl ? [...navSubEl.childNodes].map(inlineNodeToNamumark).join("").trim() : "",
         accent: document.getElementById("navAccentColorInput")?.value || origNav.accent || "#00a495",
         textColor: document.getElementById("navTextColorInput")?.value || origNav.textColor || "#ffffff",
@@ -2344,7 +3083,7 @@
       const meta = pendingEditPhotoMeta || {};
       const finalGroupLabel = (meta.groupLabel !== undefined && meta.groupLabel !== "")
         ? meta.groupLabel
-        : (origInfo.groupLabel || (meta.isTeam ? "걸그룹" : "K-POP"));
+        : (origInfo.groupLabel || (meta.isTeam ? "GIRL GROUP" : "K-POP"));
       const finalPhotoTitle = meta.photoTitle && meta.photoTitle !== headerNamePlain ? meta.photoTitle : "";
       const infoData = {
         name: headerNameMarkup || newTitle,
@@ -2381,7 +3120,7 @@
           const lvl = Number(sec.dataset.secLevel || 2);
           const eq = "=".repeat(Math.max(2, Math.min(6, lvl)));
           const hEl = sec.querySelector(".wiki-sec-title-text");
-          const hTxt = hEl ? (wrapColorNamumark([...hEl.childNodes].map(inlineNodeToNamumark).join("").trim(), hEl) || "제목") : "제목";
+          const hTxt = hEl ? (wrapColorNamumark([...hEl.childNodes].map(inlineNodeToNamumark).join("").trim(), hEl) || "Untitled") : "Untitled";
           const bEl = sec.querySelector(".wiki-sec-body");
           const bTxt = bEl ? blockContainerToNamumark(bEl).trim() : "";
           chunks.push(`${eq} ${hTxt} ${eq}\n${bTxt}`);
@@ -2392,15 +3131,31 @@
       }
     }
 
+    // 7. Collect Bottom Footnotes
+    const fnLines = [...document.querySelectorAll("#editableFootnotesList .footnote-edit-row")]
+      .map((row) => {
+        const num = (row.dataset.fnNum || "").trim();
+        const bodyEl = row.querySelector(".footnote-edit-body");
+        const bodyMarkup = bodyEl ? [...bodyEl.childNodes].map(inlineNodeToNamumark).join("").trim() : "";
+        return num ? `[^${num}]: ${bodyMarkup}` : "";
+      })
+      .filter(Boolean);
+    if (fnLines.length) chunks.push(fnLines.join("\n"));
+
+    const mainCardEl = document.getElementById("mainCard");
+    if (mainCardEl && mainCardEl.dataset.mgridDeleted === "1" && !document.querySelector("#mainCard .member-grid-box")) {
+      chunks.push("<!-- no_member_grid -->");
+    }
+
     const nextContent = chunks.join("\n\n");
-    const summary = (document.getElementById("fullEditSummaryInput")?.value || "").trim() || (doc ? "전체 페이지 직접 편집" : "새 문서 생성");
+    const summary = (document.getElementById("fullEditSummaryInput")?.value || "").trim() || (doc ? "Inline full-page edit" : "Created new page");
     const ts = nowStr();
 
     requireAdminAuth(async () => {
       const saveBtn = document.getElementById("fullSaveBtn");
       if (saveBtn) {
         saveBtn.disabled = true;
-        saveBtn.textContent = "저장 중...";
+        saveBtn.textContent = "Saving...";
       }
 
       let targetDoc;
@@ -2419,7 +3174,7 @@
               content: nextContent,
               byteLength: byteLen(nextContent),
               byteDiff: byteLen(nextContent) - getLatestRev(doc).byteLength,
-              summary: `${summary} (표제어 변경: ${origTitle} → ${newTitle})`,
+              summary: `${summary} (Renamed: ${origTitle} → ${newTitle})`,
               author: getCurrentAuthor(),
               actionType: "edit",
               createdAt: ts
@@ -2480,14 +3235,14 @@
         saveState();
         renderSidebar();
         openDoc(newTitle, { ignoreRedirect: true });
-        showToast("저장되었습니다");
+        showToast("Saved!");
       } catch (err) {
-        console.error("Realtime Database 저장 실패:", err);
+        console.error("Realtime Database save failed:", err);
         if (saveBtn) {
           saveBtn.disabled = false;
-          saveBtn.textContent = "💾 전체 저장";
+          saveBtn.textContent = "💾 Save All";
         }
-        openModal("저장 실패", `Firebase Realtime Database 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+        openModal("Save Failed", `An error occurred while saving to Firebase Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
       }
     });
   }
@@ -2499,46 +3254,47 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const doc = state.docs[title];
     const secParam = query.get("section");
     const initialContent = doc ? getLatestRev(doc).content : createIdolTeamTemplate(title);
-    const siteName = state.siteName || "바다위키";
+    const siteName = state.siteName || "Badawiki";
 
-    document.title = `${title} (소스 편집) - ${siteName}`;
+    document.title = `${title} (Source Edit) - ${siteName}`;
     main.innerHTML = `
       ${renderDocHeader(title, "source", doc)}
-      ${doc && doc.acl === "protected" ? `<div class="redirect-banner">이 문서는 <strong>ACL 보호</strong> 상태입니다. (더보기 ⋮ 메뉴에서 ACL 해제 또는 <a data-nav="${escapeHtml(title)}" data-view="discuss">편집 요청 토론</a>을 이용할 수 있습니다.)</div>` : ""}
+      ${doc && doc.acl === "protected" ? `<div class="redirect-banner">This document is <strong>ACL Protected</strong>. (Disable ACL in the ⋮ menu or use <a data-nav="${escapeHtml(title)}" data-view="discuss">Edit Request Discuss</a>.)</div>` : ""}
       <div class="subview-tabs">
-        <button class="tab-pill active" id="tabEditMode">나무마크 소스 편집</button>
-        <button class="tab-pill" id="tabPreviewMode">미리보기</button>
-        <button class="btn-xs" id="toFullPageEditBtn" style="margin-left:auto;">⚡ 전체 페이지 직접 편집으로 전환</button>
-        ${secParam ? `<span style="font-size:12.5px;color:var(--text-muted);align-self:center;">문단: ${escapeHtml(secParam)}</span>` : ""}
+        <button class="tab-pill active" id="tabEditMode">Markup Source</button>
+        <button class="tab-pill" id="tabPreviewMode">Preview</button>
+        <button class="btn-xs" id="toFullPageEditBtn" style="margin-left:auto;">⚡ Switch to Inline Page Editor</button>
+        ${secParam ? `<span style="font-size:12.5px;color:var(--text-muted);align-self:center;">Section: ${escapeHtml(secParam)}</span>` : ""}
       </div>
       <div id="editorPane">
         <div class="editor-toolbar">
-          <button class="tb-btn" data-wrap="'''|'''"><strong>B</strong> 굵게</button>
-          <button class="tb-btn" data-wrap="''|''"><em>I</em> 기울임</button>
-          <button class="tb-btn" data-wrap="~~|~~"><del>S</del> 취소선</button>
-          <button class="tb-btn" data-wrap="[[|]]">내부 링크</button>
-          <button class="tb-btn" data-wrap="[* |]">각주</button>
-          <button class="tb-btn" data-wrap="== | ==">제목</button>
-          <button class="tb-btn" data-wrap="\n> |\n">인용구</button>
-          <button class="tb-btn" data-wrap="\n{{{#!folding 접기 제목\n|\n}}}\n">접기</button>
-          <button class="tb-btn" data-wrap="\n|| 열1 || 열2 ||\n|| 값1 || 값2 ||\n">표</button>
-          <button class="tb-btn" data-wrap="[[분류:|]]">분류</button>
+          <button class="tb-btn" data-wrap="'''|'''"><strong>B</strong> Bold</button>
+          <button class="tb-btn" data-wrap="''|''"><em>I</em> Italic</button>
+          <button class="tb-btn" data-wrap="~~|~~"><del>S</del> Strike</button>
+          <button class="tb-btn" data-wrap="[[|]]">Wiki Link</button>
+          <button class="tb-btn" data-wrap="{|}[1]">Footnote {text}[1]</button>
+          <button class="tb-btn" data-wrap="== | ==">Heading</button>
+          <button class="tb-btn" data-wrap="\n> |\n">Quote</button>
+          <button class="tb-btn" data-wrap="\n{{{#!folding Fold Title\n|\n}}}\n">Fold</button>
+          <button class="tb-btn" data-wrap="\n|| Col 1 || Col 2 ||\n|| Val 1 || Val 2 ||\n">Table</button>
+          <button class="tb-btn" data-wrap="[[Category:|]]">Category</button>
         </div>
         <textarea class="wiki-textarea" id="wikiEditorInput">${escapeHtml(initialContent)}</textarea>
       </div>
       <div id="previewPane" style="display:none;border:1px solid var(--border-main);padding:16px;border-radius:4px;min-height:240px;"></div>
       <div style="margin-top:12px;">
-        <label style="display:block;font-size:13px;font-weight:700;margin-bottom:4px;">편집 요약 (Summary)</label>
-        <input class="form-input" id="editSummaryInput" type="text" placeholder="수정 사유를 간단히 입력하세요 (예: 오탈자 수정, 내용 보강)" />
+        <label style="display:block;font-size:13px;font-weight:700;margin-bottom:4px;">Edit Summary</label>
+        <input class="form-input" id="editSummaryInput" type="text" placeholder="Briefly describe your changes (e.g. typo fix, added footnotes)" />
       </div>
       <div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-        <span style="font-size:12.5px;color:var(--text-muted);">기여자 표기: <strong>${escapeHtml(getCurrentAuthor())}</strong> · CC BY-NC-SA 2.0 KR 라이선스에 동의합니다.</span>
+        <span style="font-size:12.5px;color:var(--text-muted);">Author: <strong>${escapeHtml(getCurrentAuthor())}</strong> · Licensed under CC BY-NC-SA 2.0.</span>
         <div style="display:flex;gap:8px;">
-          <button class="btn-secondary" id="cancelEditBtn">취소</button>
-          <button class="btn-primary" id="saveEditBtn" ${doc && doc.acl === "protected" ? 'style="opacity:0.6"' : ""}>저장</button>
+          <button class="btn-secondary" id="cancelEditBtn">Cancel</button>
+          <button class="btn-primary" id="saveEditBtn" ${doc && doc.acl === "protected" ? 'style="opacity:0.6"' : ""}>Save</button>
         </div>
       </div>
     `;
@@ -2551,7 +3307,7 @@
       btn.onclick = () => {
         const [prefix, suffix] = btn.dataset.wrap.split("|");
         const start = textarea.selectionStart, end = textarea.selectionEnd;
-        const sel = textarea.value.slice(start, end) || "텍스트";
+        const sel = textarea.value.slice(start, end) || "text";
         textarea.value = textarea.value.slice(0, start) + prefix + sel + suffix + textarea.value.slice(end);
         textarea.focus();
       };
@@ -2568,25 +3324,30 @@
       document.getElementById("tabEditMode").classList.remove("active");
       document.getElementById("editorPane").style.display = "none";
       const p = parseWikiDocument(textarea.value, title);
+      currentFootnotesMap = {};
+      p.footnotes.forEach((fn) => { currentFootnotesMap[fn.num] = fn.html; });
       const pane = document.getElementById("previewPane");
-      pane.innerHTML = p.topHtml + (p.infoboxPayload ? renderIdolInfobox(p.infoboxPayload, state.docs) : "") + p.bodyHtml + (p.footnotes.length ? `<div class="footnotes-section"><strong>각주</strong><ol>${p.footnotes.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ol></div>` : "");
+      const previewFootnotesHtml = p.footnotes.length
+        ? `<div class="footnotes-section"><ul class="footnotes-list">${p.footnotes.map((fn) => `<li class="footnote-list-item" id="fn-item-${escapeHtml(fn.num)}"><a class="footnote-back-num" data-fn-back="${escapeHtml(fn.num)}">[${escapeHtml(fn.num)}]</a><span class="footnote-item-text">${fn.html}</span></li>`).join("")}</ul></div>`
+        : "";
+      pane.innerHTML = p.topHtml + (p.infoboxHtml || "") + p.bodyHtml + previewFootnotesHtml;
       pane.style.display = "block";
     };
 
     document.getElementById("cancelEditBtn").onclick = () => openDoc(title, { ignoreRedirect: true });
     document.getElementById("saveEditBtn").onclick = () => {
       if (doc && doc.acl === "protected") {
-        openModal("편집 권한 부족 (ACL)", "이 문서는 보호 설정되어 있습니다. 우측 ⋮ 메뉴에서 ACL을 해제하거나 토론에서 편집 요청을 작성해 주세요.");
+        openModal("Permission Denied (ACL)", "This document is ACL-protected. Disable ACL in the ⋮ menu or submit an edit request on the Discuss page.");
         return;
       }
       requireAdminAuth(async () => {
         const saveBtn = document.getElementById("saveEditBtn");
         if (saveBtn) {
           saveBtn.disabled = true;
-          saveBtn.textContent = "저장 중...";
+          saveBtn.textContent = "Saving...";
         }
         const nextContent = textarea.value;
-        const summary = document.getElementById("editSummaryInput").value.trim() || (doc ? "문서 편집" : "새 문서 생성");
+        const summary = document.getElementById("editSummaryInput").value.trim() || (doc ? "Edited source" : "Created new page");
         const ts = nowStr();
         let targetDoc;
         if (!state.docs[title]) {
@@ -2634,14 +3395,14 @@
           saveState();
           renderSidebar();
           openDoc(title, { ignoreRedirect: true });
-          showToast("저장되었습니다");
+          showToast("Saved!");
         } catch (err) {
-          console.error("Realtime Database 저장 실패:", err);
+          console.error("Realtime Database save failed:", err);
           if (saveBtn) {
             saveBtn.disabled = false;
-            saveBtn.textContent = "저장";
+            saveBtn.textContent = "Save";
           }
-          openModal("저장 실패", `Firebase Realtime Database 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+          openModal("Save Failed", `An error occurred while saving to Firebase Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
         }
       });
     };
@@ -2653,8 +3414,9 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const doc = state.docs[title];
-    document.title = `${title} (역사) - ${state.siteName || "바다위키"}`;
+    document.title = `${title} (History) - ${state.siteName || "Badawiki"}`;
     if (!doc) {
       renderDocView(title, new URLSearchParams());
       return;
@@ -2664,22 +3426,22 @@
     main.innerHTML = `
       ${renderDocHeader(title, "history", doc)}
       <div class="subview-tabs">
-        <button class="tab-pill active" data-htab="revs">문서 역사</button>
-        <button class="tab-pill" data-htab="activity">문서 활동</button>
-        <button class="tab-pill" data-htab="title">표제어 역사</button>
-        <button class="btn-primary" id="compareSelectedBtn" style="margin-left:auto;padding:5px 12px;">선택 리비전 비교 (Diff)</button>
+        <button class="tab-pill active" data-htab="revs">Revisions</button>
+        <button class="tab-pill" data-htab="activity">Activity</button>
+        <button class="tab-pill" data-htab="title">Title History</button>
+        <button class="btn-primary" id="compareSelectedBtn" style="margin-left:auto;padding:5px 12px;">Compare Selected (Diff)</button>
       </div>
       <div id="historyTabBody">
         <table class="history-table">
           <thead>
             <tr>
-              <th style="width:52px;">비교</th>
-              <th style="width:54px;">리비전</th>
-              <th>작업</th>
-              <th>증감</th>
-              <th>기여자</th>
-              <th>편집 요약</th>
-              <th>시각</th>
+              <th style="width:52px;">Diff</th>
+              <th style="width:54px;">Rev</th>
+              <th>Actions</th>
+              <th>Change</th>
+              <th>Author</th>
+              <th>Summary</th>
+              <th>Date</th>
             </tr>
           </thead>
           <tbody>
@@ -2693,10 +3455,10 @@
                 </td>
                 <td><strong>r${r.rev}</strong></td>
                 <td style="white-space:nowrap;">
-                  <a data-nav-rev="${r.rev}">보기</a> ·
+                  <a data-nav-rev="${r.rev}">View</a> ·
                   <a data-raw-rev="${r.rev}">RAW</a> ·
                   <a data-blame-rev="${r.rev}">Blame</a>
-                  ${i > 0 ? ` · <a data-rollback-rev="${r.rev}">되돌리기</a>` : ""}
+                  ${i > 0 ? ` · <a data-rollback-rev="${r.rev}">Revert</a>` : ""}
                 </td>
                 <td class="${diffCls}">${diffSign}</td>
                 <td>${escapeHtml(r.author)}</td>
@@ -2715,7 +3477,7 @@
         document.querySelectorAll("[data-htab]").forEach((x) => x.classList.remove("active"));
         t.classList.add("active");
         if (t.dataset.htab !== "revs") {
-          document.getElementById("historyTabBody").innerHTML = `<div style="padding:16px;border:1px solid var(--border-main);border-radius:4px;">${t.dataset.htab === "activity" ? `현재 ACL 상태: <strong>${doc.acl === "protected" ? "보호됨" : "전체 편집 가능"}</strong> · 누적 리비전 ${doc.revisions.length}건` : `표제어 '<strong>${escapeHtml(title)}</strong>' 생성 시각: ${doc.revisions[0].createdAt}`}</div>`;
+          document.getElementById("historyTabBody").innerHTML = `<div style="padding:16px;border:1px solid var(--border-main);border-radius:4px;">${t.dataset.htab === "activity" ? `Current ACL status: <strong>${doc.acl === "protected" ? "Protected" : "Editable by all"}</strong> · Total revisions: ${doc.revisions.length}` : `Page '<strong>${escapeHtml(title)}</strong>' created at: ${doc.revisions[0].createdAt}`}</div>`;
         } else {
           renderHistoryView(title);
         }
@@ -2734,14 +3496,14 @@
     main.querySelectorAll("[data-raw-rev]").forEach((a) => {
       a.onclick = () => {
         const rv = doc.revisions.find((x) => String(x.rev) === a.dataset.rawRev);
-        openModal(`r${rv.rev} 원본 소스 (RAW)`, `<pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto;background:var(--bg-subtle);padding:10px;border:1px solid var(--border-main);">${escapeHtml(rv.content)}</pre>`);
+        openModal(`r${rv.rev} Raw Source`, `<pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto;background:var(--bg-subtle);padding:10px;border:1px solid var(--border-main);">${escapeHtml(rv.content)}</pre>`);
       };
     });
     main.querySelectorAll("[data-blame-rev]").forEach((a) => {
       a.onclick = () => {
         const rv = doc.revisions.find((x) => String(x.rev) === a.dataset.blameRev);
         const lines = rv.content.split(/\r?\n/).slice(0, 60).map((ln) => `<div style="font-family:monospace;font-size:12px;"><span style="color:var(--brand);margin-right:8px;">r${rv.rev} (${escapeHtml(rv.author)})</span>${escapeHtml(ln)}</div>`).join("");
-        openModal(`r${rv.rev} 줄 단위 작성 추적 (Blame)`, `<div style="max-height:360px;overflow:auto;">${lines}</div>`);
+        openModal(`r${rv.rev} Line Blame`, `<div style="max-height:360px;overflow:auto;">${lines}</div>`);
       };
     });
     main.querySelectorAll("[data-rollback-rev]").forEach((a) => {
@@ -2760,7 +3522,7 @@
                 content: target.content,
                 byteLength: target.byteLength,
                 byteDiff: target.byteLength - latest.byteLength,
-                summary: `r${target.rev} 버전으로 되돌리기`,
+                summary: `Reverted to revision r${target.rev}`,
                 author: getCurrentAuthor(),
                 actionType: "revert",
                 createdAt: ts
@@ -2773,9 +3535,9 @@
             saveState();
             renderSidebar();
             renderHistoryView(title);
-            showToast("저장되었습니다");
+            showToast("Saved!");
           } catch (err) {
-            openModal("저장 실패", `되돌리기 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+            openModal("Save Failed", `An error occurred while saving the revert.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
           }
         });
       };
@@ -2788,6 +3550,7 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const doc = state.docs[title];
     if (!doc) return renderDocView(title, new URLSearchParams());
     const oldNum = Number(query.get("old") || 1);
@@ -2799,10 +3562,10 @@
     main.innerHTML = `
       ${renderDocHeader(title, "diff", doc)}
       <div class="subview-tabs">
-        <span style="font-weight:700;align-self:center;">비교: r${rOld.rev} → r${rNew.rev}</span>
-        <button class="tab-pill active" id="diffInlineBtn">인라인 보기</button>
-        <button class="tab-pill" id="diffSplitBtn">나란히 보기</button>
-        <button class="btn-secondary" style="margin-left:auto;" id="backToHistBtn">역사 목록</button>
+        <span style="font-weight:700;align-self:center;">Compare: r${rOld.rev} → r${rNew.rev}</span>
+        <button class="tab-pill active" id="diffInlineBtn">Inline</button>
+        <button class="tab-pill" id="diffSplitBtn">Side-by-Side</button>
+        <button class="btn-secondary" style="margin-left:auto;" id="backToHistBtn">Back to History</button>
       </div>
       <div id="diffContainer" style="border:1px solid var(--border-main);border-radius:4px;overflow:hidden;"></div>
     `;
@@ -2840,43 +3603,44 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const doc = state.docs[title] || null;
     const threads = state.discussions[title] || [];
-    document.title = `${title} (토론) - ${state.siteName || "바다위키"}`;
+    document.title = `${title} (Discuss) - ${state.siteName || "Badawiki"}`;
 
     main.innerHTML = `
       ${renderDocHeader(title, "discuss", doc)}
       <div style="border:1px solid var(--border-main);padding:14px;border-radius:4px;background:var(--bg-subtle);margin-bottom:16px;">
-        <div style="font-weight:700;margin-bottom:8px;">새 토론 / 편집 요청 생성</div>
+        <div style="font-weight:700;margin-bottom:8px;">Start New Discussion / Edit Request</div>
         <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-          <input class="form-input" id="newThreadTopic" placeholder="토론 주제를 입력하세요" style="flex:1;min-width:200px;" />
-          <select class="form-input" id="newThreadKind" style="width:150px;">
-            <option value="normal">일반 토론</option>
-            <option value="edit_request">편집 요청</option>
+          <input class="form-input" id="newThreadTopic" placeholder="Enter discussion topic" style="flex:1;min-width:200px;" />
+          <select class="form-input" id="newThreadKind" style="width:160px;">
+            <option value="normal">Discussion</option>
+            <option value="edit_request">Edit Request</option>
           </select>
         </div>
-        <textarea class="form-input" id="newThreadComment" rows="3" placeholder="첫 번째 의견을 작성하세요 (기여자: ${escapeHtml(getCurrentAuthor())})"></textarea>
+        <textarea class="form-input" id="newThreadComment" rows="3" placeholder="Write the opening comment (Author: ${escapeHtml(getCurrentAuthor())})"></textarea>
         <div style="text-align:right;margin-top:8px;">
-          <button class="btn-primary" id="createThreadBtn">스레드 생성</button>
+          <button class="btn-primary" id="createThreadBtn">Create Thread</button>
         </div>
       </div>
 
-      ${threads.length === 0 ? `<p style="color:var(--text-muted);">아직 등록된 토론이 없습니다.</p>` : threads.map((th) => {
+      ${threads.length === 0 ? `<p style="color:var(--text-muted);">No discussions yet.</p>` : threads.map((th) => {
         const stCls = th.status === "open" ? "status-open" : th.status === "paused" ? "status-paused" : "status-closed";
-        const stLabel = th.status === "open" ? "열린 토론" : th.status === "paused" ? "중지된 토론" : "닫힌 토론";
+        const stLabel = th.status === "open" ? "Open" : th.status === "paused" ? "Paused" : "Closed";
         return `
           <div class="thread-card">
             <div class="thread-head">
               <div>
-                ${th.kind === "edit_request" ? `<span class="pill-badge" style="background:var(--brand);color:#fff;border:0;">편집 요청</span>` : ""}
+                ${th.kind === "edit_request" ? `<span class="pill-badge" style="background:var(--brand);color:#fff;border:0;">Edit Request</span>` : ""}
                 ${escapeHtml(th.topic)}
               </div>
               <div style="display:flex;align-items:center;gap:6px;">
                 <span class="status-badge ${stCls}">${stLabel}</span>
                 <select class="form-input" data-status-thread="${th.id}" style="width:auto;padding:2px 6px;font-size:12px;">
-                  <option value="open" ${th.status === "open" ? "selected" : ""}>열림</option>
-                  <option value="paused" ${th.status === "paused" ? "selected" : ""}>중지</option>
-                  <option value="closed" ${th.status === "closed" ? "selected" : ""}>닫힘</option>
+                  <option value="open" ${th.status === "open" ? "selected" : ""}>Open</option>
+                  <option value="paused" ${th.status === "paused" ? "selected" : ""}>Paused</option>
+                  <option value="closed" ${th.status === "closed" ? "selected" : ""}>Closed</option>
                 </select>
               </div>
             </div>
@@ -2891,8 +3655,8 @@
             `).join("")}
             ${th.status !== "closed" ? `
               <div class="comment-box" style="background:var(--bg-subtle);display:flex;gap:8px;">
-                <input class="form-input" data-reply-input="${th.id}" placeholder="의견 작성 (비로그인 시 IP 기록: ${escapeHtml(getCurrentAuthor())})" />
-                <button class="btn-primary" data-reply-btn="${th.id}" style="white-space:nowrap;">전송</button>
+                <input class="form-input" data-reply-input="${th.id}" placeholder="Write a reply (Author: ${escapeHtml(getCurrentAuthor())})" />
+                <button class="btn-primary" data-reply-btn="${th.id}" style="white-space:nowrap;">Post</button>
               </div>
             ` : ""}
           </div>
@@ -2921,7 +3685,7 @@
       try {
         await saveDiscussionToRtdb(title);
       } catch (err) {
-        console.error("토론 저장 실패:", err);
+        console.error("Discussion save failed:", err);
       }
       renderDiscussView(title);
     };
@@ -2936,7 +3700,7 @@
           try {
             await saveDiscussionToRtdb(title);
           } catch (err) {
-            console.error("토론 상태 저장 실패:", err);
+            console.error("Discussion status save failed:", err);
           }
           renderDiscussView(title);
         }
@@ -2958,7 +3722,7 @@
           try {
             await saveDiscussionToRtdb(title);
           } catch (err) {
-            console.error("토론 댓글 저장 실패:", err);
+            console.error("Discussion reply save failed:", err);
           }
           renderDiscussView(title);
         }
@@ -2973,27 +3737,28 @@
 
     const q = (query.get("q") || "").trim();
     const main = document.getElementById("mainCard");
-    document.title = `검색: ${q} - ${state.siteName || "바다위키"}`;
+    if (main) main.dataset.mgridDeleted = "";
+    document.title = `Search: ${q} - ${state.siteName || "Badawiki"}`;
     const matches = [];
     for (const [title, doc] of Object.entries(state.docs)) {
       const text = getLatestRev(doc).content;
       if (title.toLowerCase().includes(q.toLowerCase()) || text.toLowerCase().includes(q.toLowerCase())) {
         const snippet = text
-          .replace(/\{\{\{#!(idol_nav|idol_infobox)\n[\s\S]*?\n\}\}\}/g, "")
+          .replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid)\n[\s\S]*?\n\}\}\}/g, "")
           .replace(/\{\{\{#![^\}]+\}\}\}/g, "")
-          .replace(/\[\[분류:[^\]]+\]\]/g, "")
+          .replace(/\[\[(?:Category|분류):[^\]]+\]\]/gi, "")
           .trim()
           .slice(0, 140);
         matches.push({ title, snippet, updatedAt: doc.updatedAt });
       }
     }
     main.innerHTML = `
-      <h1 style="margin-top:0;">검색 결과: '${escapeHtml(q)}'</h1>
+      <h1 style="margin-top:0;">Search Results: '${escapeHtml(q)}'</h1>
       <div style="margin-bottom:14px;padding:10px 14px;border:1px solid var(--border-main);border-radius:4px;background:var(--bg-subtle);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-        <span>${state.docs[q] ? `정확히 일치하는 문서: <a data-nav="${escapeHtml(q)}"><strong>${escapeHtml(q)}</strong></a>` : `<strong>'${escapeHtml(q)}'</strong> 문서가 아직 없습니다.`}</span>
-        ${!state.docs[q] && q ? `<button class="btn-primary" id="searchCreateBtn">'${escapeHtml(q)}' 새 아이돌 팀 만들기</button>` : ""}
+        <span>${state.docs[q] ? `Exact match: <a data-nav="${escapeHtml(q)}"><strong>${escapeHtml(q)}</strong></a>` : `<strong>'${escapeHtml(q)}'</strong> does not exist yet.`}</span>
+        ${!state.docs[q] && q ? `<button class="btn-primary" id="searchCreateBtn">Create '${escapeHtml(q)}' Group Page</button>` : ""}
       </div>
-      ${matches.length === 0 ? `<p style="color:var(--text-muted);">검색어가 포함된 문서를 찾지 못했습니다.</p>` : matches.map((m) => `
+      ${matches.length === 0 ? `<p style="color:var(--text-muted);">No matching documents found.</p>` : matches.map((m) => `
         <div style="padding:10px 0;border-bottom:1px solid var(--border-light);">
           <div style="font-size:16px;font-weight:700;"><a data-nav="${escapeHtml(m.title)}">${escapeHtml(m.title)}</a></div>
           <div style="font-size:13px;color:var(--text-muted);margin-top:3px;">${escapeHtml(m.snippet)}...</div>
@@ -3010,7 +3775,8 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    document.title = `최근 변경 - ${state.siteName || "바다위키"}`;
+    if (main) main.dataset.mgridDeleted = "";
+    document.title = `Recent Changes - ${state.siteName || "Badawiki"}`;
     const filter = query.get("type") || "all";
     const all = [];
     for (const [title, doc] of Object.entries(state.docs)) {
@@ -3020,16 +3786,16 @@
     const filtered = filter === "all" ? all : all.filter((r) => r.actionType === filter);
 
     main.innerHTML = `
-      <h1 style="margin-top:0;">최근 변경</h1>
+      <h1 style="margin-top:0;">Recent Changes</h1>
       <div class="subview-tabs">
-        ${[["all", "전체"], ["edit", "편집"], ["create", "생성"], ["revert", "되돌리기"]].map(([k, lb]) => `<button class="tab-pill ${filter === k ? "active" : ""}" data-rc-filter="${k}">${lb}</button>`).join("")}
+        ${[["all", "All"], ["edit", "Edit"], ["create", "Create"], ["revert", "Revert"]].map(([k, lb]) => `<button class="tab-pill ${filter === k ? "active" : ""}" data-rc-filter="${k}">${lb}</button>`).join("")}
       </div>
       <table class="history-table">
-        <thead><tr><th>문서</th><th>유형</th><th>증감</th><th>기여자</th><th>편집 요약</th><th>시각</th></tr></thead>
+        <thead><tr><th>Document</th><th>Action</th><th>Change</th><th>Author</th><th>Summary</th><th>Time</th></tr></thead>
         <tbody>
           ${filtered.slice(0, 50).map((r) => `<tr>
             <td><a data-nav="${escapeHtml(r.title)}"><strong>${escapeHtml(r.title)}</strong></a></td>
-            <td>${r.actionType === "create" ? "생성" : r.actionType === "revert" ? "되돌리기" : "편집"}</td>
+            <td>${r.actionType === "create" ? "Create" : r.actionType === "revert" ? "Revert" : "Edit"}</td>
             <td class="${r.byteDiff >= 0 ? "byte-pos" : "byte-neg"}">${r.byteDiff >= 0 ? "+" + r.byteDiff : r.byteDiff}</td>
             <td>${escapeHtml(r.author)}</td>
             <td>${escapeHtml(r.summary)}</td>
@@ -3049,7 +3815,8 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    document.title = `최근 토론 - ${state.siteName || "바다위키"}`;
+    if (main) main.dataset.mgridDeleted = "";
+    document.title = `Recent Discussions - ${state.siteName || "Badawiki"}`;
     const filter = query.get("status") || "all";
     const rows = [];
     for (const [title, list] of Object.entries(state.discussions)) {
@@ -3059,13 +3826,13 @@
     const filtered = filter === "all" ? rows : rows.filter((d) => d.status === filter);
 
     main.innerHTML = `
-      <h1 style="margin-top:0;">최근 토론</h1>
+      <h1 style="margin-top:0;">Recent Discussions</h1>
       <div class="subview-tabs">
-        ${[["all", "전체"], ["open", "열린 토론"], ["paused", "중지된 토론"], ["closed", "닫힌 토론"]].map(([k, lb]) => `<button class="tab-pill ${filter === k ? "active" : ""}" data-rd-filter="${k}">${lb}</button>`).join("")}
+        ${[["all", "All"], ["open", "Open"], ["paused", "Paused"], ["closed", "Closed"]].map(([k, lb]) => `<button class="tab-pill ${filter === k ? "active" : ""}" data-rd-filter="${k}">${lb}</button>`).join("")}
       </div>
       ${filtered.map((d) => {
         const stCls = d.status === "open" ? "status-open" : d.status === "paused" ? "status-paused" : "status-closed";
-        const stLabel = d.status === "open" ? "열린 토론" : d.status === "paused" ? "중지" : "닫힘";
+        const stLabel = d.status === "open" ? "Open" : d.status === "paused" ? "Paused" : "Closed";
         return `<div style="padding:10px 0;border-bottom:1px solid var(--border-light);display:flex;justify-content:space-between;align-items:center;gap:10px;">
           <div>
             <span class="status-badge ${stCls}" style="margin-right:6px;">${stLabel}</span>
@@ -3073,7 +3840,7 @@
           </div>
           <span style="font-size:12px;color:var(--text-muted);white-space:nowrap;">${relativeTime(d.updatedAt)}</span>
         </div>`;
-      }).join("") || `<p style="color:var(--text-muted);">해당 상태의 토론이 없습니다.</p>`}
+      }).join("") || `<p style="color:var(--text-muted);">No discussions found in this state.</p>`}
     `;
     main.querySelectorAll("[data-rd-filter]").forEach((b) => {
       b.onclick = () => navigateTo(`#/RecentDiscuss?status=${b.dataset.rdFilter}`);
@@ -3086,14 +3853,15 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
     const titles = Object.keys(state.docs);
 
     if (kind === "backlinks") {
       const target = query.get("target") || getLatestEditedDocTitle() || DEFAULT_DOC;
       const links = getBacklinks(target);
-      main.innerHTML = `<h1 style="margin-top:0;">여기를 가리키는 문서: ${escapeHtml(target)}</h1>
-        <p><a data-nav="${escapeHtml(target)}">← 문서로 돌아가기</a></p>
-        <ul>${links.length ? links.map((l) => `<li><a data-nav="${escapeHtml(l.title)}">${escapeHtml(l.title)}</a> ${l.isRedirect ? '<span class="pill-badge">넘겨주기</span>' : ""}</li>`).join("") : "<li>역링크가 없습니다.</li>"}</ul>`;
+      main.innerHTML = `<h1 style="margin-top:0;">Pages Linking Here: ${escapeHtml(target)}</h1>
+        <p><a data-nav="${escapeHtml(target)}">← Back to document</a></p>
+        <ul>${links.length ? links.map((l) => `<li><a data-nav="${escapeHtml(l.title)}">${escapeHtml(l.title)}</a> ${l.isRedirect ? '<span class="pill-badge">Redirect</span>' : ""}</li>`).join("") : "<li>No backlinks found.</li>"}</ul>`;
       return;
     }
     if (kind === "needed") {
@@ -3103,18 +3871,18 @@
           if (!state.docs[link]) missing.add(link);
         }
       }
-      main.innerHTML = `<h1 style="margin-top:0;">작성이 필요한 문서</h1>
-        <ul>${[...missing].map((m) => `<li><a class="wiki-missing" data-nav="${escapeHtml(m)}">${escapeHtml(m)}</a></li>`).join("") || "<li>없음</li>"}</ul>`;
+      main.innerHTML = `<h1 style="margin-top:0;">Wanted Pages</h1>
+        <ul>${[...missing].map((m) => `<li><a class="wiki-missing" data-nav="${escapeHtml(m)}">${escapeHtml(m)}</a></li>`).join("") || "<li>None</li>"}</ul>`;
       return;
     }
     if (kind === "orphaned") {
-      const orphaned = titles.filter((t) => t !== "바다위키:대문" && getBacklinks(t).length === 0);
-      main.innerHTML = `<h1 style="margin-top:0;">고립된 문서</h1><ul>${orphaned.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("")}</ul>`;
+      const orphaned = titles.filter((t) => t !== "Badawiki:Main" && t !== "바다위키:대문" && getBacklinks(t).length === 0);
+      main.innerHTML = `<h1 style="margin-top:0;">Orphaned Pages</h1><ul>${orphaned.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("")}</ul>`;
       return;
     }
     if (kind === "uncategorized") {
       const uncat = titles.filter((t) => extractCategories(getLatestRev(state.docs[t]).content).length === 0);
-      main.innerHTML = `<h1 style="margin-top:0;">분류가 되지 않은 문서</h1><ul>${uncat.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("") || "<li>모든 문서에 분류가 있습니다.</li>"}</ul>`;
+      main.innerHTML = `<h1 style="margin-top:0;">Uncategorized Pages</h1><ul>${uncat.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("") || "<li>All pages are categorized.</li>"}</ul>`;
       return;
     }
     if (kind === "short" || kind === "long") {
@@ -3123,13 +3891,13 @@
         const lb = getLatestRev(state.docs[b]).byteLength;
         return kind === "short" ? la - lb : lb - la;
       });
-      main.innerHTML = `<h1 style="margin-top:0;">${kind === "short" ? "내용이 짧은 문서" : "내용이 긴 문서"}</h1>
-        <ul>${sorted.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a> <span style="color:var(--text-muted);">(${getLatestRev(state.docs[t]).byteLength} byte)</span></li>`).join("")}</ul>`;
+      main.innerHTML = `<h1 style="margin-top:0;">${kind === "short" ? "Short Pages" : "Long Pages"}</h1>
+        <ul>${sorted.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a> <span style="color:var(--text-muted);">(${getLatestRev(state.docs[t]).byteLength} bytes)</span></li>`).join("")}</ul>`;
       return;
     }
     if (kind === "old") {
       const sorted = [...titles].sort((a, b) => state.docs[a].updatedAt.localeCompare(state.docs[b].updatedAt));
-      main.innerHTML = `<h1 style="margin-top:0;">편집된 지 오래된 문서</h1>
+      main.innerHTML = `<h1 style="margin-top:0;">Oldest Edited Pages</h1>
         <ul>${sorted.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a> <span style="color:var(--text-muted);">(${escapeHtml(state.docs[t].updatedAt)})</span></li>`).join("")}</ul>`;
       return;
     }
@@ -3143,30 +3911,30 @@
       }
       const selCat = query.get("cat");
       if (selCat) {
-        main.innerHTML = `<h1 style="margin-top:0;">분류:${escapeHtml(selCat)}</h1>
+        main.innerHTML = `<h1 style="margin-top:0;">Category:${escapeHtml(selCat)}</h1>
           <ul>${(catMap[selCat] || []).map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("")}</ul>`;
         return;
       }
-      main.innerHTML = `<h1 style="margin-top:0;">분류 목록</h1>
+      main.innerHTML = `<h1 style="margin-top:0;">Categories</h1>
         <ul>${Object.entries(catMap).map(([c, list]) => `<li><a data-special-cat="${escapeHtml(c)}">${escapeHtml(c)}</a> (${list.length})</li>`).join("")}</ul>`;
       return;
     }
     if (kind === "favorites") {
       const favs = titles.filter((t) => state.docs[t].starredByUser);
-      main.innerHTML = `<h1 style="margin-top:0;">내 즐겨찾기 문서</h1>
-        <ul>${favs.length ? favs.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("") : "<li>즐겨찾기(☆)한 문서가 없습니다.</li>"}</ul>`;
+      main.innerHTML = `<h1 style="margin-top:0;">Starred Documents</h1>
+        <ul>${favs.length ? favs.map((t) => `<li><a data-nav="${escapeHtml(t)}">${escapeHtml(t)}</a></li>`).join("") : "<li>No starred documents yet.</li>"}</ul>`;
       return;
     }
     if (kind === "license") {
       const totalRevs = Object.values(state.docs).reduce((s, d) => s + d.revisions.length, 0);
-      main.innerHTML = `<h1 style="margin-top:0;">위키 통계 및 라이선스</h1>
+      main.innerHTML = `<h1 style="margin-top:0;">Wiki Statistics &amp; License</h1>
         <ul>
-          <li>총 문서 수: <strong>${titles.length}</strong>개</li>
-          <li>총 리비전 수: <strong>${totalRevs}</strong>건</li>
-          <li>콘텐츠 라이선스: <strong>CC BY-NC-SA 2.0 KR</strong></li>
-          <li>스킨 테마: <strong>espejo</strong> 구현체 (라이트 / 다크 / 블랙 모드 지원)</li>
+          <li>Total Pages: <strong>${titles.length}</strong></li>
+          <li>Total Revisions: <strong>${totalRevs}</strong></li>
+          <li>Content License: <strong>CC BY-NC-SA 2.0</strong></li>
+          <li>Skin Theme: <strong>espejo</strong> (Light / Dark / Black Mode)</li>
         </ul>
-        <button class="btn-secondary" id="resetWikiDataBtn" style="margin-top:10px;">초기 시드 데이터로 초기화</button>`;
+        <button class="btn-secondary" id="resetWikiDataBtn" style="margin-top:10px;">Reset to Initial Seed Data</button>`;
       document.getElementById("resetWikiDataBtn").onclick = () => {
         requireAdminAuth(async () => {
           try {
@@ -3186,9 +3954,9 @@
             const homeTitle = getLatestEditedDocTitle();
             if (homeTitle) openDoc(homeTitle);
             else navigateTo("#/");
-            showToast("저장되었습니다");
+            showToast("Saved!");
           } catch (err) {
-            openModal("초기화 실패", `Realtime Database 초기화 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+            openModal("Reset Failed", `An error occurred while resetting Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
           }
         });
       };
@@ -3214,7 +3982,7 @@
         try {
           await saveDocToRtdb(doc);
         } catch (err) {
-          console.error("즐겨찾기 저장 실패:", err);
+          console.error("Failed to save star:", err);
         }
       };
     }
@@ -3245,7 +4013,7 @@
       document.getElementById("actBacklinksBtn").onclick = () => navigateTo(`#/Special:backlinks?target=${encodeURIComponent(title)}`);
       document.getElementById("actRawBtn").onclick = () => {
         if (!doc) return;
-        openModal(`${title} 원본 (RAW)`, `<pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto;background:var(--bg-subtle);padding:10px;border:1px solid var(--border-main);">${escapeHtml(getLatestRev(doc).content)}</pre>`);
+        openModal(`${title} Raw Source (RAW)`, `<pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto;background:var(--bg-subtle);padding:10px;border:1px solid var(--border-main);">${escapeHtml(getLatestRev(doc).content)}</pre>`);
       };
       document.getElementById("actAclBtn").onclick = () => {
         if (!doc) return;
@@ -3255,9 +4023,9 @@
             await saveDocToRtdb(doc);
             saveState();
             route();
-            showToast("저장되었습니다");
+            showToast("Saved!");
           } catch (err) {
-            openModal("저장 실패", `ACL 설정 저장 중 오류가 발생했습니다.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+            openModal("Save Failed", `An error occurred while saving ACL settings.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
           }
         });
       };
@@ -3265,21 +4033,21 @@
   }
 
   function openNewIdolModal() {
-    openModal("새 아이돌 팀 / 멤버 문서 만들기", `
-      <p style="margin-top:0;">새로 만들 아이돌 팀(또는 멤버) 이름을 입력하세요. 공통 분류·인포박스·목차가 자동 생성되며 전체 편집 모드로 바로 열립니다.</p>
+    openModal("Create New Idol Group / Member Page", `
+      <p style="margin-top:0;">Enter the name of the idol group (or solo member). Categories, infobox, member grid, and TOC are created automatically and opened in inline edit mode.</p>
       <div style="margin-bottom:10px;">
-        <label style="display:block;font-weight:700;margin-bottom:4px;">문서 양식</label>
+        <label style="display:block;font-weight:700;margin-bottom:4px;">Template</label>
         <select class="form-input" id="newIdolTemplateType">
-          <option value="team" selected>아이돌 팀 (걸그룹) 양식</option>
-          <option value="idol">개인 아이돌 멤버 양식</option>
+          <option value="team" selected>Idol Group (Girl Group) Template</option>
+          <option value="idol">Solo Member Template</option>
         </select>
       </div>
       <div style="margin-bottom:12px;">
-        <label style="display:block;font-weight:700;margin-bottom:4px;">이름</label>
-        <input class="form-input" id="newIdolNameInput" placeholder="예: NMIXX, ILLIT, BABYMONSTER, 나만의 걸그룹" />
+        <label style="display:block;font-weight:700;margin-bottom:4px;">Name</label>
+        <input class="form-input" id="newIdolNameInput" placeholder="e.g. NMIXX, ILLIT, BABYMONSTER, My Group" />
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button class="btn-primary" id="confirmNewIdolBtn">생성 및 전체 편집 시작</button>
+        <button class="btn-primary" id="confirmNewIdolBtn">Create &amp; Start Editing</button>
       </div>
     `);
     document.getElementById("confirmNewIdolBtn").onclick = () => {
@@ -3305,16 +4073,33 @@
     if (triggerCancel && cb) cb();
   }
 
+  let fnHideTimer = null;
   function showFootnotePopover(fnRef) {
     if (!state.settings.footnotePopup) return;
+    if (fnHideTimer) {
+      clearTimeout(fnHideTimer);
+      fnHideTimer = null;
+    }
     const pop = document.getElementById("footnotePopover");
-    pop.textContent = fnRef.dataset.fn;
+    const num = fnRef.dataset.fnNum || "";
+    const formattedBody = num && Object.prototype.hasOwnProperty.call(currentFootnotesMap, num)
+      ? currentFootnotesMap[num]
+      : formatInlinePlainMarkup(fnRef.dataset.fn || "");
+    const numPrefix = num ? `<span class="footnote-popover-num">[${escapeHtml(num)}]</span> ` : "";
+    pop.innerHTML = `${numPrefix}${formattedBody || `<span style="color:var(--text-muted);">(No footnote description)</span>`}`;
     const rect = fnRef.getBoundingClientRect();
-    const cardRect = document.getElementById("mainCard").getBoundingClientRect();
-    const maxLeft = Math.min(window.innerWidth - 350, cardRect.right - 344);
+    const maxLeft = Math.max(12, window.innerWidth - 416);
     pop.style.left = Math.max(12, Math.min(maxLeft, rect.left)) + "px";
     pop.style.top = (rect.bottom + 8) + "px";
     pop.classList.add("open");
+  }
+
+  function scheduleHideFootnotePopover() {
+    if (fnHideTimer) clearTimeout(fnHideTimer);
+    fnHideTimer = setTimeout(() => {
+      const pop = document.getElementById("footnotePopover");
+      if (pop) pop.classList.remove("open");
+    }, 180);
   }
 
   function route() {
@@ -3327,8 +4112,9 @@
 
     if (isInitialLoading) {
       const main = document.getElementById("mainCard");
+    if (main) main.dataset.mgridDeleted = "";
       if (main) {
-        main.innerHTML = `<div class="loading-state-box">Firebase Realtime Database에서 위키 문서를 불러오는 중입니다...</div>`;
+        main.innerHTML = `<div class="loading-state-box">Loading wiki pages from Firebase Realtime Database...</div>`;
       }
       return;
     }
@@ -3379,7 +4165,25 @@
   document.addEventListener("mouseover", (e) => {
     if (isPageEditMode) return;
     const fnRef = e.target.closest(".footnote-ref");
-    if (fnRef) showFootnotePopover(fnRef);
+    if (fnRef) {
+      showFootnotePopover(fnRef);
+      return;
+    }
+    if (e.target.closest("#footnotePopover")) {
+      if (fnHideTimer) {
+        clearTimeout(fnHideTimer);
+        fnHideTimer = null;
+      }
+    }
+  });
+
+  document.addEventListener("mouseout", (e) => {
+    if (isPageEditMode) return;
+    const fromFn = e.target.closest(".footnote-ref, #footnotePopover");
+    const toFn = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest(".footnote-ref, #footnotePopover") : null;
+    if (fromFn && !toFn) {
+      scheduleHideFootnotePopover();
+    }
   });
 
   document.addEventListener("click", (e) => {
@@ -3460,8 +4264,42 @@
       return;
     }
 
+    const fnBack = e.target.closest("[data-fn-back]");
+    if (fnBack) {
+      e.preventDefault();
+      const num = fnBack.dataset.fnBack;
+      const refEl = document.getElementById(`fn-ref-${num}`) || document.querySelector(`.footnote-ref[data-fn-num="${num}"]`);
+      if (refEl) {
+        refEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        refEl.classList.add("footnote-highlight");
+        setTimeout(() => refEl.classList.remove("footnote-highlight"), 1400);
+      }
+      return;
+    }
+
     const fnRef = e.target.closest(".footnote-ref");
     if (fnRef) {
+      e.preventDefault();
+      const num = fnRef.dataset.fnNum || "";
+      document.getElementById("footnotePopover").classList.remove("open");
+      if (isPageEditMode && num) {
+        const row = [...document.querySelectorAll("#editableFootnotesList .footnote-edit-row")].find((r) => r.dataset.fnNum === num);
+        if (row) {
+          row.scrollIntoView({ behavior: "smooth", block: "center" });
+          const bodyEl = row.querySelector(".footnote-edit-body");
+          if (bodyEl) bodyEl.focus();
+        }
+        return;
+      }
+      if (num) {
+        const targetItem = document.getElementById(`fn-item-${num}`);
+        if (targetItem) {
+          targetItem.scrollIntoView({ behavior: "smooth", block: "center" });
+          targetItem.classList.add("footnote-highlight");
+          setTimeout(() => targetItem.classList.remove("footnote-highlight"), 1400);
+          return;
+        }
+      }
       showFootnotePopover(fnRef);
     }
   });
@@ -3490,8 +4328,8 @@
   };
   document.getElementById("userMenuToggle").onclick = (e) => {
     e.stopPropagation();
-    const adminTag = isAdminAuthenticated() ? " · 관리자 인증됨" : "";
-    document.getElementById("userStatusLabel").textContent = (state.user.loggedIn ? `로그인: ${state.user.name}` : `비로그인 (${state.user.name})`) + adminTag;
+    const adminTag = isAdminAuthenticated() ? " · Admin Verified" : "";
+    document.getElementById("userStatusLabel").textContent = (state.user.loggedIn ? `Signed in: ${state.user.name}` : `Guest (${state.user.name})`) + adminTag;
     const lockBtn = document.getElementById("adminLockBtn");
     if (lockBtn) lockBtn.style.display = isAdminAuthenticated() ? "flex" : "none";
     document.getElementById("userDropdown").classList.toggle("open");
@@ -3501,7 +4339,7 @@
     adminLockBtn.onclick = () => {
       setAdminAuthenticated(false);
       document.getElementById("userDropdown").classList.remove("open");
-      showToast("관리자 인증이 해제되었습니다");
+      showToast("Admin session locked");
       if (isPageEditMode || document.getElementById("wikiEditorInput")) {
         route();
       }
@@ -3576,12 +4414,12 @@
   };
 
   document.getElementById("openLoginModalBtn").onclick = () => {
-    openModal("계정 로그인 / 닉네임 설정", `
-      <p style="margin-top:0;">기여자 이름으로 사용할 닉네임을 입력하거나 비로그인(IP) 모드로 전환합니다.</p>
-      <input class="form-input" id="loginNickInput" value="${state.user.loggedIn ? escapeHtml(state.user.name) : ""}" placeholder="닉네임 입력 (예: bada_user)" />
+    openModal("Account Login / Set Nickname", `
+      <p style="margin-top:0;">Enter a contributor nickname or switch to Guest (IP) mode.</p>
+      <input class="form-input" id="loginNickInput" value="${state.user.loggedIn ? escapeHtml(state.user.name) : ""}" placeholder="Enter nickname (e.g. bada_user)" />
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-        <button class="btn-secondary" id="logoutIpBtn">비로그인(IP) 전환</button>
-        <button class="btn-primary" id="confirmLoginBtn">로그인 적용</button>
+        <button class="btn-secondary" id="logoutIpBtn">Use Guest IP</button>
+        <button class="btn-primary" id="confirmLoginBtn">Sign In</button>
       </div>
     `);
     document.getElementById("confirmLoginBtn").onclick = () => {
@@ -3599,23 +4437,23 @@
   };
 
   document.getElementById("openSettingsModalBtn").onclick = () => {
-    openModal("위키 환경설정 (espejo 스킨)", `
+    openModal("Wiki Preferences (espejo skin)", `
       <div style="margin-bottom:12px;">
-        <label style="display:block;font-weight:700;margin-bottom:4px;">화면 테마</label>
+        <label style="display:block;font-weight:700;margin-bottom:4px;">Color Theme</label>
         <select class="form-input" id="themeSelect">
-          <option value="light" ${state.settings.theme === "light" ? "selected" : ""}>라이트 모드 (기본)</option>
-          <option value="dark" ${state.settings.theme === "dark" ? "selected" : ""}>다크 모드 (어두운 회색 + 주황 링크)</option>
-          <option value="black" ${state.settings.theme === "black" ? "selected" : ""}>완전 블랙 모드 (#000000)</option>
+          <option value="light" ${state.settings.theme === "light" ? "selected" : ""}>Light Mode (Default)</option>
+          <option value="dark" ${state.settings.theme === "dark" ? "selected" : ""}>Dark Mode (Dark Gray + Orange Links)</option>
+          <option value="black" ${state.settings.theme === "black" ? "selected" : ""}>Pure Black Mode (#000000)</option>
         </select>
       </div>
       <div style="margin-bottom:14px;">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input type="checkbox" id="footnotePopupCheck" ${state.settings.footnotePopup !== false ? "checked" : ""} />
-          <span>각주 미리보기 팝업 사용</span>
+          <span>Show footnote hover popovers</span>
         </label>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
-        <button class="btn-primary" id="saveSettingsBtn">설정 저장</button>
+        <button class="btn-primary" id="saveSettingsBtn">Save Settings</button>
       </div>
     `);
     document.getElementById("saveSettingsBtn").onclick = () => {
@@ -3655,9 +4493,9 @@
       }
       const m = snap.val();
       if (!m) return;
-      state.siteName = m.siteName || "바다위키";
-      state.trendingTitle = m.trendingTitle || "실시간 검색어";
-      state.recentTitle = m.recentTitle || "최근 변경";
+      state.siteName = m.siteName || "Badawiki";
+      state.trendingTitle = m.trendingTitle || "Trending Searches";
+      state.recentTitle = m.recentTitle || "Recent Changes";
       state.customFooterHtml = m.customFooterHtml || "";
       state.customTextColor = m.customTextColor || "";
       state.customLinkColor = m.customLinkColor || "";
@@ -3716,7 +4554,7 @@
       isInitialLoading = false;
       renderSidebar();
       route();
-      showToast("오프라인(로컬) 모드로 실행 중입니다");
+      showToast("Running in offline local cache mode");
       return;
     }
 
@@ -3758,9 +4596,9 @@
           state.customFooterHtml = init.customFooterHtml || "";
           state.trending = init.trending;
         } else {
-          state.siteName = metaVal.siteName || "바다위키";
-          state.trendingTitle = metaVal.trendingTitle || "실시간 검색어";
-          state.recentTitle = metaVal.recentTitle || "최근 변경";
+          state.siteName = metaVal.siteName || "Badawiki";
+          state.trendingTitle = metaVal.trendingTitle || "Trending Searches";
+          state.recentTitle = metaVal.recentTitle || "Recent Changes";
           state.customFooterHtml = metaVal.customFooterHtml || "";
           state.customTextColor = metaVal.customTextColor || "";
           state.customLinkColor = metaVal.customLinkColor || "";
@@ -3789,13 +4627,13 @@
       route();
       subscribeRtdbRealtime();
     } catch (err) {
-      console.error("Realtime Database 초기 로드 실패:", err);
+      console.error("Realtime Database initial load failed:", err);
       isInitialLoading = false;
       renderSidebar();
       route();
       openModal(
-        "Realtime Database 연결 알림",
-        `Firebase Realtime Database에서 데이터를 불러오지 못해 로컬 캐시 데이터로 표시합니다.<br><span style="font-size:12px;color:var(--text-muted);">(Firebase 콘솔의 Realtime Database 규칙 또는 네트워크 상태를 확인해 주세요.)</span><br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`
+        "Realtime Database Connection Notice",
+        `Could not load data from Firebase Realtime Database; displaying local cache instead.<br><span style="font-size:12px;color:var(--text-muted);">(Please check Firebase Realtime Database rules or your network connection.)</span><br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`
       );
     }
   }

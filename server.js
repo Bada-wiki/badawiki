@@ -21,6 +21,8 @@ const MIME_TYPES = {
   ".gif": "image/gif",
   ".webp": "image/webp",
   ".avif": "image/avif",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
   ".ico": "image/x-icon"
 };
 
@@ -55,7 +57,12 @@ const server = http.createServer((req, res) => {
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
-      // Fallback to index.html for unknown routes
+      if (relPath === "favicon.ico") {
+        res.writeHead(204, BASE_HEADERS);
+        res.end();
+        return;
+      }
+      // Fallback to index.html for unknown SPA routes
       fs.readFile(path.join(ROOT, "index.html"), (idxErr, idxData) => {
         if (idxErr) {
           res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", ...BASE_HEADERS });

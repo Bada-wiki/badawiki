@@ -561,7 +561,7 @@ button:disabled {
   font-size: 13px;
 }
 
-/* Main Page Specific (바다위키:대문) */
+/* Main Page Specific (Badawiki:Main) */
 .mp-intro {
   text-align: center;
   padding: 12px 10px 22px;
@@ -1020,26 +1020,36 @@ table.wiki-table th { background: var(--bg-subtle); font-weight: 700; }
 
 /* Footnotes & Footer */
 .footnote-ref {
-  font-size: 11.5px;
+  font-size: 11px;
   vertical-align: super;
   color: var(--link);
   cursor: pointer;
   padding: 0 1px;
+  font-weight: 600;
+  text-decoration: none;
 }
+.footnote-ref:hover { text-decoration: underline; }
 .footnote-popover {
   position: fixed;
   z-index: 500;
-  max-width: 340px;
+  max-width: 440px;
+  min-width: 180px;
   background: var(--bg-card);
   color: var(--text-main);
-  border: 1px solid var(--brand);
-  border-radius: 5px;
-  padding: 8px 12px;
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  padding: 10px 14px;
   font-size: 13px;
+  line-height: 1.55;
   box-shadow: var(--shadow-md);
   display: none;
 }
 .footnote-popover.open { display: block; }
+.footnote-popover-num {
+  color: var(--link);
+  font-weight: 700;
+  margin-right: 4px;
+}
 
 .footnotes-section {
   margin-top: 28px;
@@ -1047,9 +1057,57 @@ table.wiki-table th { background: var(--bg-subtle); font-weight: 700; }
   border-top: 1px solid var(--border-main);
   font-size: 13px;
 }
-.footnotes-section ol {
-  margin: 6px 0 0;
-  padding-left: 22px;
+.footnotes-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.footnote-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 3px;
+  line-height: 1.55;
+}
+.footnote-list-item.is-highlighted,
+.footnote-list-item.footnote-highlight,
+.footnote-ref.footnote-highlight {
+  background: var(--brand-soft);
+  border-radius: 3px;
+}
+.footnote-back-num {
+  color: var(--link);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.footnote-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.footnote-edit-num {
+  color: var(--link);
+  font-weight: 700;
+  min-width: 32px;
+  flex-shrink: 0;
+}
+.footnote-edit-body {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background: var(--bg-card);
+  font-size: 13px;
+}
+.footnote-edit-body:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  pointer-events: none;
 }
 .doc-footer {
   margin-top: 24px;
@@ -1817,6 +1875,157 @@ body.is-page-editing .portrait-edit-sub:focus {
   padding: 2px !important;
   background: var(--bg-subtle) !important;
   color: var(--text-muted) !important;
+}
+
+/* Member Intro Grid (Screenshot 3 style) */
+.member-grid-box {
+  border: 1.5px solid var(--mgrid-accent, #1d76bf);
+  margin: 14px auto 18px;
+  background: var(--bg-card);
+  overflow: hidden;
+  border-radius: 2px;
+}
+.member-grid-head {
+  background: var(--mgrid-accent, #1d76bf);
+  color: var(--mgrid-text, #fff);
+  text-align: center;
+  padding: 8px 12px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.member-grid-head-title {
+  display: inline-block;
+  min-width: 60px;
+}
+.member-grid-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+}
+.member-grid-card {
+  border-right: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  position: relative;
+}
+.member-grid-photo-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+body.is-page-editing .member-grid-photo-wrap {
+  cursor: pointer;
+}
+.member-grid-photo-wrap.is-dragover {
+  outline: 2px dashed var(--brand);
+  outline-offset: -3px;
+}
+.member-grid-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+.member-grid-photo-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  gap: 6px;
+}
+.member-grid-name {
+  background: var(--mgrid-accent, #1d76bf);
+  color: var(--mgrid-text, #fff);
+  text-align: center;
+  padding: 6px 8px;
+  font-weight: 800;
+  font-size: 14.5px;
+  line-height: 1.3;
+}
+.member-grid-name a {
+  color: inherit;
+}
+.member-grid-birth {
+  padding: 9px 8px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--border-light);
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.member-grid-flags {
+  padding: 7px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+.flag-svg {
+  width: 22px;
+  height: 15px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 1.5px;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.flag-sep {
+  color: var(--border-main);
+  font-size: 12px;
+}
+.member-grid-card-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-light);
+  font-size: 11px;
+}
+.member-grid-photo-btns {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+  z-index: 4;
+}
+.member-grid-flags-input {
+  width: 92px;
+  font-size: 11.5px;
+  padding: 2px 5px;
+  border: 1px solid var(--border-main);
+  border-radius: 3px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  text-align: center;
+}
+.member-grid-footer-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border-light);
 }
 .infobox-row-actions {
   width: 28px;

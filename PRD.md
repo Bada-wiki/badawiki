@@ -1,106 +1,97 @@
-# PRD: 바다위키 (Badawiki) — `espejo` 스킨 기반 아이돌 위키 플랫폼
+# PRD: Badawiki — Idol Wiki Platform (`espejo` Skin)
 
-## 1. 프로젝트 개요
-- **목적:** 나무위키 `espejo`(에스페호) 스킨의 시각 디자인과 레이아웃을 재현하고, 여자 아이돌(걸그룹 및 개인 멤버) 문서를 중심으로 검색·열람·실시간 전체 페이지 편집·토론·역사 비교·특수 기능을 제공하는 웹 위키 애플리케이션을 구현한다.
-- **대상 사용자:** 아이돌 팀·멤버 정보를 탐색·토론하는 일반 방문자 및 관리자 인증 후 문서를 작성·편집·관리하는 기여자.
-- **배포 환경:** 정적 웹 호스팅(GitHub Pages) 및 로컬 Node.js 정적 서버([server.js](file:///c:/Users/이형출/Desktop/바다위키/server.js)) 모두에서 동일하게 동작하며, 데이터는 **Firebase Realtime Database**를 통해 모든 접속자에게 실시간 영구 동기화된다.
+## 1. Project Overview
+- **Purpose:** Recreate the clean `espejo` skin design and layout as a full-featured K-pop idol group and member wiki platform supporting real-time search, full-page inline visual editing, source markup editing, footnotes, member intro card grids, discussions, revision history/diffs, and special pages.
+- **Target Users:** Visitors browsing idol group/member pages and discussions, plus verified admins creating and editing wiki documents.
+- **Deployment:** Works identically on static hosting (GitHub Pages) and the local Node.js static server ([server.js](file:///c:/Users/이형출/Desktop/바다위키/server.js)), with real-time persistent storage synced via **Firebase Realtime Database**.
 
 ---
 
-## 2. 디자인 시스템 (`espejo` 스킨)
+## 2. Design System (`espejo` Skin)
 
-### 2.1 컬러 팔레트 (`style.css`)
-| 구분 | 라이트 모드 | 다크 모드 (`dark`) | 완전 블랙 모드 (`black`) |
+### 2.1 Color Palette ([style.css](file:///c:/Users/이형출/Desktop/바다위키/style.css))
+| Element | Light Mode | Dark Mode (`dark`) | Black Mode (`black`) |
 | :--- | :--- | :--- | :--- |
-| 바깥 배경 (`--bg-outer`) | `#efefef` | `#161719` | `#000000` |
-| 카드 / 본문 배경 (`--bg-card`) | `#ffffff` | `#1f2023` | `#0a0a0c` |
-| 보조 배경 (`--bg-subtle`) | `#f7f7f7` | `#27292d` | `#141518` |
-| 테두리 (`--border-main`) | `#cccccc` | `#3b3e45` | `#2a2c32` |
-| 포인트 컬러 (`--brand`) | `#00a495` | `#00897b` | `#008275` |
-| 내부 링크 / 문단 번호 (`--link`) | `#0275d8` | `#e8833a` | `#e8833a` |
-| 없는 문서 링크 (`--link-red`) | `#d9534f` | `#ff6b6b` | `#ff6b6b` |
-| 외부 링크 배지 (`--link-ext-bg`) | `#2e8b57` | `#388e3c` | `#388e3c` |
-| 활성 토론 강조 (`--bg-active-discuss`) | `#d7f3e3` | `#193b2d` | `#122e22` |
+| Outer Background (`--bg-outer`) | `#efefef` | `#161719` | `#000000` |
+| Card / Body Background (`--bg-card`) | `#ffffff` | `#1f2023` | `#0a0a0c` |
+| Subtle Surface (`--bg-subtle`) | `#f7f7f7` | `#27292d` | `#141518` |
+| Borders (`--border-main`) | `#cccccc` | `#3b3e45` | `#2a2c32` |
+| Accent Color (`--brand`) | `#00a495` | `#00897b` | `#008275` |
+| Internal Links / Numbers (`--link`) | `#0275d8` | `#e8833a` | `#e8833a` |
+| Missing Document Link (`--link-red`) | `#d9534f` | `#ff6b6b` | `#ff6b6b` |
+| External Link Badge (`--link-ext-bg`) | `#2e8b57` | `#388e3c` | `#388e3c` |
+| Open Discussion Highlight (`--bg-active-discuss`) | `#d7f3e3` | `#193b2d` | `#122e22` |
 
-### 2.2 전체 레이아웃 (`index.html`, `style.css`)
-1. **상단 고정 네비게이션 바 (`.navbar`):**
-   - 좌측: 심볼 + 사이트 타이틀(`바다위키`, 가장 최근 수정된 문서 홈 이동), `최근 변경`, `최근 토론`, `특수 기능 ▾` 드롭다운
-   - 우측: 무작위 문서(셔플) 버튼, 검색 입력창(`여기에서 검색` + 돋보기 + `→` 이동 버튼 + 실시간 자동완성 드롭다운), 사용자/환경설정/관리자 인증 해제 메뉴
-2. **메인 2단 구조 (`.page-container`):**
-   - 좌측 메인 컬럼(`.main-card`): 문서·편집·토론·역사·검색·특수 기능 카드 컨테이너
-   - 우측 사이드바(`.sidebar`, `280px`):
-     - **실시간 검색어 카드:** 1줄 자동 롤링 티커 + 호버/클릭 시 `1~10위` 오버레이 드롭다운 표시
-     - **최근 변경 카드:** `>` 전체 보기 링크 + 최근 편집 문서 목록 및 상대 시간(`방금 전`, `10초 전`, `3분 전`)
-3. **모바일 반응형:** `1024px` 이하에서 1열 스택 전환, `720px` 이하에서 네비게이션 라벨·그리드·패딩 최적화
-4. **보조 UI:** 우측 하단 플로팅 스크롤 버튼(`↑` / `↓`), 각주 호버 팝업(`#footnotePopover`), 공통 모달(`#appModal`), 상단 저장 알림 토스트(`#saveToast`)
+### 2.2 Global Layout ([index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html), [style.css](file:///c:/Users/이형출/Desktop/바다위키/style.css))
+1. **Top Navigation Bar (`.navbar`):**
+   - Left: Brand logo + site title (`Badawiki`, navigates to home), `Recent Changes`, `Recent Discuss`, `Special ▾` dropdown
+   - Right: Random Page button, search box (`Search here...` + Search + Go `→` + live autocomplete dropdown), User/Preferences/Admin Lock menu
+2. **Main 2-Column Container (`.page-container`):**
+   - Left main column (`.main-card`): Document view, inline edit view, source editor, history/diff, discussion, search, and special pages
+   - Right sidebar (`.sidebar`, `280px`):
+     - **Trending Searches Card:** Single-line auto-rotating ticker + hover/click overlay ranking `#1–10`
+     - **Recent Changes Card:** `>` More link + recently edited documents with relative timestamps (`Just now`, `10s ago`, `3m ago`)
+3. **Responsive Layout:** Single-column stack below `1024px`, compact mobile layout below `720px`
+4. **Floating Utilities:** Bottom-right scroll controls (`↑` / `↓`), footnote hover popover (`#footnotePopover`), modal dialog (`#appModal`), and top notification toast (`#saveToast`)
 
-### 2.3 페이지별 UI 컴포넌트 (`data.js`, `script.js`)
-- **초기 홈 (가장 최근 수정된 문서 / 빈 DB 안내 화면) 및 아이돌 팀/멤버 문서:**
-  - **문서 헤더:** 제목, `최근 수정 시각`, 액션 버튼 그룹(`☆/★` 즐겨찾기 + 카운트 배지, `편집`, `토론`, `역사`, `⋮` 더보기)
-  - **분류 바:** `분류: ...` 태그 + `더 보기` 토글
-  - **아이돌 네비박스(`{{{#!idol_nav ...}}}`):** 소속 그룹 타이틀/서브헤드(로고 이미지 및 배경·글자색 지정 가능), `[ 멤버 둘러보기 펼치기 · 접기 ]`, 멤버 칩(현재 문서 강조, 미작성 문서 붉은 링크)
-  - **상단 2열 레이아웃:** 좌측 계층형 `목차(TOC)` + 우측 **아이돌 인포박스(`{{{#!idol_infobox ...}}}`)** (강조색·글자색 헤더, 팀 로고 이미지, 기본 SVG 프로필 또는 업로드 이미지, 메타 테이블)
-  - **본문 섹션:** 접기/펼치기(`⌄` / `>`), 문단 번호, 우측 `[편집]` 링크, 표·인용구·목록·접기 박스(`{{{#!folding ...}}}`), 각주 목록 및 라이선스 푸터
-- **대문 (`바다위키:대문`, `{{{#!mainpage}}}`):** 환영 배너 및 대표 걸그룹/멤버 빠른 탐색 디렉터리
-- **모아보기 (`여자 아이돌`, `{{{#!idol_directory}}}`):** 걸그룹 팀 및 개인 멤버 프로필 카드 그리드
-
----
-
-## 3. 핵심 기능 요구사항
-
-### F1. 검색 · 자동완성 · 탐색
-- 상단 검색창 입력 시 제목 부분 일치 결과를 실시간 자동완성 드롭다운으로 제공
-- 정확 일치 및 `#redirect` / `#넘겨주기 [[대상]]` 문서 자동 이동 및 안내 배너 표시
-- 미존재 문서 진입 또는 검색 결과 화면에서 **새 아이돌 팀 / 개인 멤버 / 빈 문서** 생성 유도
-- 이름공간 구분(`바다위키:`, `사용자:`, `틀:`, `분류:`, `도움말:`, `파일:`) 및 무작위 문서 이동
-
-### F2. 나무마크 경량 파서 및 역직렬화
-- 문단 제목(`== ~ ======`) 파싱 및 자동 목차(TOC) 생성
-- 인라인 서식: `'''굵게'''`, `''기울임''`, `~~취소선~~`, `__밑줄__`, `^^위첨자^^`, `,,아래첨자,,`
-- 내부 링크(`[[문서]]`, `[[문서|표시텍스트]]`, 존재 여부에 따른 파란/붉은 링크) 및 외부 URL(초록 아이콘)
-- 인용구(`>`), 순서/비순서 목록(`*`, `1.`), 가로선(`----`), 표(`|| ... ||`), 접기(`{{{#!folding ...}}}`), 각주(`[* ...]`, `[*^이름 ...]`, `[*@이름]`)
-- 커스텀 블록(`mainpage`, `idol_directory`, `idol_nav`, `idol_infobox`) 및 DOM → 나무마크 역직렬화(`blockContainerToNamumark`, `inlineNodeToNamumark`)
-
-### F3. 전체 페이지 인라인 편집 & 소스 편집
-- **전체 페이지 직접 편집 (`?view=edit`):**
-  - 문서 제목, 분류 칩(추가/삭제), 네비박스(제목/부제/팀 로고/배경·글자색/멤버 드래그 순서 변경·추가·삭제), 인포박스(헤더/팀 로고/강조색·글자색/프로필 행 드래그 순서 변경·추가·삭제), **일반 목차(드래그로 순서 변경, 단계 조절, 추가/삭제)**, 본문 문단, 접기 블록, 사이트명/사이드바/푸터까지 클릭만으로 직접 수정 가능
-  - **텍스트 색상 편집:** 편집 상단 바에서 **선택 텍스트 색상 지정/초기화**(`{{{#hex ...}}}` 문법 직렬화), **전체 기본 글자색**, **링크·번호색** 및 프레임 헤더 글자색을 자유롭게 변경 가능
-  - **인포박스 사진/배너 영역 직접 편집:**
-    - 기본 프로필 배너 내 **배지(`6인조 걸그룹`), 사진 제목(`IVE`), 영문 부제(`I HAVE = IVE`)** 직접 클릭 수정 및 **단체(5인) / 개인(1인) 실루엣 전환**
-    - 사진 영역 클릭, 드래그 앤 드롭, 클립보드 붙여넣기(`Ctrl+V`), 인라인 이미지 URL 입력, 로컬 파일 업로드(대용량 이미지 WebP 자동 압축), 사진 세로 위치(`상단`/`중앙`/`하단`) 조절, `기본 프로필` 초기화 지원
-- **마크업 소스 편집 (`?view=source`):** 서식 툴바, 실시간 미리보기 탭, 편집 요약 입력 지원
-- **ACL 보호:** 보호 문서(`바다위키:대문`, `바다위키:기본방침` 등) 편집 차단 및 `⋮` 메뉴를 통한 ACL 전환
-
-### F4. 관리자 비밀번호 인증 & 보안
-- 문서 훼손 방지를 위해 **편집 진입(`편집`, 문단 `[편집]`, `소스 편집`, `새 아이돌 팀 만들기`, `?view=edit`/`?view=source` 직접 접근) 및 저장/되돌리기/ACL 변경/초기화** 실행 시 관리자 비밀번호 모달을 표시
-- 설정된 관리자 비밀번호 **`0808`**과 일치할 때만 편집 및 Realtime Database 저장이 실행됨
-- `sessionStorage`를 이용해 브라우저/탭을 닫기 전까지 동일 세션 내 재입력 없이 연속 수정·저장 가능 (사용자 메뉴의 `🔒 관리자 인증 해제`로 수동 잠금 가능)
-
-### F5. Firebase Realtime Database 실시간 영구 저장
-- [index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html)에서 Firebase Compat SDK(`firebase-app-compat.js`, `firebase-database-compat.js` `10.14.1`)를 로드하고, [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js)에서 `databaseURL: "https://badawiki-2bc38-default-rtdb.firebaseio.com/"`로 Realtime Database에 연결
-- **Realtime Database 경로 구조 (`badawiki/`):**
-  - `badawiki/meta`: 사이트명, 사이드바 제목, 커스텀 푸터, 실시간 검색어 순위(`trending`)
-  - `badawiki/docs/<docKey>`: 문서별 개별 노드(`title`, `acl`, `stars`, `updatedAt`, `revisions`)
-  - `badawiki/discussions/<docKey>`: 문서별 토론 스레드(`title`, `threads`)
-- **동작 흐름:**
-  - 최초 접속 시 Realtime Database에서 데이터를 불러와 렌더링하며, `badawiki/docs`가 비어 있을 경우 [data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js)의 초기 시드 데이터를 `seedRtdbFromInitial()`로 자동 업로드
-  - 기존 문서 수정 또는 새 문서 저장 시 즉시 Realtime Database에 덮어쓰기 저장하고 완료 시 상단 토스트로 **`"저장되었습니다"`** 알림 표시
-  - `.on("value")` 실시간 리스너로 다른 접속자의 변경 사항을 즉시 화면에 반영 (편집 중인 사용자의 화면은 덮어쓰지 않음)
-  - 닉네임·테마·각주 팝업·개인 즐겨찾기 여부는 브라우저 `localStorage`에 개별 저장
-
-### F6. 역사 · 비교(Diff) · 토론 · 특수 기능
-- **역사 & 비교:** 리비전 목록(`r1`, `r2`...), 바이트 증감, `보기` / `RAW` / `Blame` / `되돌리기`, 두 리비전 간 LCS 라인 비교(`인라인 보기` / `나란히 보기`)
-- **토론:** 문서별 스레드 생성(`일반 토론` / `편집 요청`), 상태 전환(`열림` / `중지` / `닫힘`), 댓글 작성 및 Realtime Database 동기화
-- **특수 기능:** `최근 변경`, `최근 토론`, `역링크`, `작성이 필요한 문서`, `고립된 문서`, `분류가 되지 않은 문서`, `짧은/긴 문서`, `오래된 문서`, `분류 목록`, `내 즐겨찾기 문서`, `RandomPage (20개)`, `라이선스 및 통계(시드 초기화)`
+### 2.3 Page Components ([data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js), [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js))
+- **Landing Home & Document View:** Opens the most recently edited document automatically (or an English welcome/creation screen when the database has no documents).
+- **Document Header:** Editable title (with optional team logo and custom text color), `Last edited`, Star button (`☆/★`), `Edit`, `Discuss`, `History`, `⋮` More menu
+- **Category Bar:** `Categories:` tag chips + `More`/`Less` toggle
+- **Idol Navbox (`{{{#!idol_nav ...}}}`):** Group title/subtitle, optional logo, customizable background/text colors, `[ Expand · Collapse Members ]`, member pills
+- **Top Split Layout:** Left hierarchical `Table of Contents` + right **Idol Infobox (`{{{#!idol_infobox ...}}}`)** (team logo, accent/text color, photo banner or SVG silhouette, profile rows)
+- **Member Intro Card Grid (`{{{#!member_grid ...}}}`):** Multi-column card grid inside the Members section (accent group header bar, portrait photo per member, accent name bar, birthdate/age row, crisp inline SVG nationality flags such as `KR | US`, `AU`)
+- **Footnotes & License Footer:** Bottom reference list (`[^1]: ...`) with jump links back up to superscripts (`[1]`, `[2]`, ...), excluded from the Table of Contents
 
 ---
 
-## 4. 파일 구성
-| 파일 | 역할 |
+## 3. Core Functional Requirements
+
+### F1. Search, Autocomplete & Navigation
+- Real-time substring title autocomplete dropdown
+- Exact-match navigation and `#redirect [[Target]]` handling
+- Direct creation prompt when visiting nonexistent pages (Idol Group, Solo Member, or Blank Page)
+- Namespaces (`Badawiki:`, `User:`, `Template:`, `Category:`, `Help:`, `File:`) and Random Page navigation
+
+### F2. Lightweight Namumark Parser, Footnotes & Member Grid
+- Section headings (`== ~ ======`) parsed into collapsible sections and hierarchical TOC
+- Inline formatting: `'''bold'''`, `''italic''`, `~~strike~~`, `__underline__`, `^^sup^^`, `,,sub,,`, custom text color `{{{#hex ...}}}`
+- Internal links (`[[Page]]`, `[[Page|Label]]`) and external URLs
+- **Namumark-style Footnotes:**
+  - Supports `{phrase or clause}[1]` (live auto-conversion while typing in Full-Page Edit Mode as well as parser support), `[^1]` with bottom `[^1]: explanation` definitions, plus legacy `[* ...]`, `[*^name ...]`, `[*@name]`
+  - Hovering any superscript `[n]` displays `#footnotePopover` with formatted links; clicking `[n]` scrolls smoothly to the footnote at the bottom of the page; clicking `[n]` in the bottom list jumps back to the reference
+  - Footnotes are rendered at the very bottom above the license footer and are excluded from the Table of Contents
+- **Member Intro Card Grid (`{{{#!member_grid ...}}}`):** Editable multi-column member showcase cards with portrait photos, names, birthdates/ages, and nationality flag badges
+
+### F3. Full-Page Inline Edit Mode & Source Editor
+- **Inline Edit Mode (`?view=edit`):**
+  - Directly edit document title, categories, navbox, infobox (logo, colors, photo crop/upload/drag-drop/paste/URL, draggable profile rows), TOC (drag-to-reorder, promote/demote heading depth, add/delete sections), **Member Intro Card Grid** (group title, accent/text colors, drag-to-reorder cards, card photo upload/URL/clear, name, birthdate, live flag code editor, add/remove cards), body text, **live `{text}[n]` footnotes & bottom footnote editor**, site chrome/sidebar trending keywords, and text/link colors
+- **Source Editor (`?view=source`):** Markup toolbar, live preview tab (including infobox, member grid, and footnotes), edit summary
+- **ACL Protection:** Restricts editing on protected pages (`Badawiki:Main`, `Badawiki:Policy`) unless ACL is unlocked via `⋮`
+
+### F4. Admin Password Protection
+- Prompts for admin password **`0808`** before entering edit/source views, creating pages, saving, reverting, toggling ACL, or resetting seed data
+- Stored in `sessionStorage` so admins do not need to re-enter until closing the browser/tab (manual lock available under User Menu)
+
+### F5. Firebase Realtime Database Sync
+- Loads Firebase Compat SDK (`10.14.1`) in [index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html) and connects in [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js) to `https://badawiki-2bc38-default-rtdb.firebaseio.com/`
+- Root structure (`badawiki/meta`, `badawiki/docs/<docKey>`, `badawiki/discussions/<docKey>`)
+- Auto-seeds English sample documents from [data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js) when Realtime Database is uninitialized
+- Persists changes immediately and displays **`"Saved!"`** toast on completion
+
+### F6. History, Diff, Discuss & Special Pages
+- Revision history, byte delta, Raw/Blame/Revert, inline & side-by-side LCS line diff
+- Per-page discussions with status transitions (`Open`, `Paused`, `Closed`) synced to RTDB
+- Special pages: `Recent Changes`, `Recent Discussions`, `Backlinks`, `Wanted Pages`, `Orphaned Pages`, `Uncategorized Pages`, `Short`/`Long Pages`, `Oldest Pages`, `Categories`, `Starred Documents`, `RandomPage`, `Wiki Statistics & License`
+
+---
+
+## 4. File Structure
+| File | Role |
 | :--- | :--- |
-| [index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html) | 메인 SPA 셸, 네비게이션 바, 사이드바, 모달, 토스트, Firebase SDK 및 스크립트 로드 |
-| [style.css](file:///c:/Users/이형출/Desktop/바다위키/style.css) | `espejo` 라이트/다크/블랙 테마, 아이돌 인포박스·네비박스·디렉터리, 인라인 편집 및 반응형 스타일 |
-| [data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js) | 초기 시드 데이터(IVE, aespa, LE SSERAFIM, NewJeans 및 멤버 등), SVG 프로필 렌더러, 템플릿 빌더 |
-| [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js) | Firebase Realtime Database 연동/실시간 동기화, 관리자 비밀번호(`0808`) 인증, 나무마크 파서/역직렬화, 라우터 및 전체 UI 로직 |
-| [server.js](file:///c:/Users/이형출/Desktop/바다위키/server.js) | 로컬 실행용 Node.js 정적 HTTP 서버(`127.0.0.1:3000`, `no-store` 캐시 방지 헤더 포함) |
-| [PRD.md](file:///c:/Users/이형출/Desktop/바다위키/PRD.md) | 바다위키 제품 요구사항 및 구현 명세서 |
+| [index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html) | English SPA shell, navigation bar, sidebar, popover, modals, toast, Firebase SDK scripts |
+| [style.css](file:///c:/Users/이형출/Desktop/바다위키/style.css) | `espejo` Light/Dark/Black themes, infobox/navbox/member-grid/footnote styles, inline editing styles |
+| [data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js) | English seed data (IVE, aespa, LE SSERAFIM, NewJeans, members), SVG flag/portrait/grid/infobox renderers |
+| [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js) | Firebase Realtime Database sync, admin auth (`0808`), Namumark/footnote parser & serializer, inline/source editors |
+| [server.js](file:///c:/Users/이형출/Desktop/바다위키/server.js) | Local Node.js static HTTP server (`127.0.0.1:3000`, `no-store` headers) |
+| [PRD.md](file:///c:/Users/이형출/Desktop/바다위키/PRD.md) | Badawiki Product Requirements Document |
