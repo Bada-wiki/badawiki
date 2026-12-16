@@ -7,6 +7,7 @@
     nowStr,
     escapeHtml,
     byteLen,
+    applyColorMarkup,
     svgIdolPortrait,
     renderIdolInfobox,
     renderCustomBlock,
@@ -47,6 +48,9 @@
   let isInitialLoading = true;
   let pendingEditImageUrl = null;
   let pendingEditPhotoMeta = null;
+  let pendingEditNavLogoUrl = "";
+  let pendingEditInfoboxLogoUrl = "";
+  let lastEditableRange = null;
   let state = null;
   let toastTimer = null;
   let modalCancelHandler = null;
@@ -197,19 +201,22 @@
   }
 
   function serializeDocForRtdb(doc) {
-    return {
+    const out = {
       title: doc.title,
       acl: doc.acl || "all",
       stars: Number(doc.stars || 0),
       updatedAt: doc.updatedAt || nowStr(),
       revisions: toArray(doc.revisions)
     };
+    if (doc.titleColor) out.titleColor = doc.titleColor;
+    return out;
   }
 
   function hydrateDocFromRtdb(data, starredSet) {
     const title = data.title;
     return {
       title,
+      titleColor: data.titleColor || "",
       acl: data.acl || "all",
       stars: Number(data.stars || 0),
       starredByUser: starredSet.has(title),
@@ -248,6 +255,8 @@
       trendingTitle: state.trendingTitle || "실시간 검색어",
       recentTitle: state.recentTitle || "최근 변경",
       customFooterHtml: state.customFooterHtml || "",
+      customTextColor: state.customTextColor || "",
+      customLinkColor: state.customLinkColor || "",
       trending: toArray(state.trending),
       initialized: true
     });
@@ -277,6 +286,8 @@
         trendingTitle: initData.trendingTitle || "실시간 검색어",
         recentTitle: initData.recentTitle || "최근 변경",
         customFooterHtml: initData.customFooterHtml || "",
+        customTextColor: initData.customTextColor || "",
+        customLinkColor: initData.customLinkColor || "",
         trending: toArray(initData.trending),
         initialized: true
       },
@@ -297,7 +308,16 @@
     }
   }
 
+  function applySiteColors() {
+    const rootStyle = document.documentElement.style;
+    if (state.customTextColor) rootStyle.setProperty("--text-main", state.customTextColor);
+    else rootStyle.removeProperty("--text-main");
+    if (state.customLinkColor) rootStyle.setProperty("--link", state.customLinkColor);
+    else rootStyle.removeProperty("--link");
+  }
+
   function applySiteChrome() {
+    applySiteColors();
     const siteName = state.siteName || "바다위키";
     const brandEl = document.getElementById("brandTitleText");
     if (brandEl) brandEl.textContent = siteName;
@@ -305,6 +325,22 @@
     if (trendEl) trendEl.textContent = state.trendingTitle || "실시간 검색어";
     const recEl = document.getElementById("sideRecentTitle");
     if (recEl) recEl.textContent = state.recentTitle || "최근 변경";
+  }
+
+  function normalizeColorToHex(rawColor) {
+    if (!rawColor) return "";
+    const s = String(rawColor).trim().toLowerCase();
+    if (!s || s === "inherit" || s === "transparent" || s === "initial") return "";
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^#[0-9a-f]{3}$/.test(s)) {
+      return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    }
+    const m = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) {
+      const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0");
+      return `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`;
+    }
+    return "";
   }
 
   function getCurrentAuthor() {
@@ -432,6 +468,8 @@
         return `<a class="${exists ? "" : "wiki-missing"}" data-nav="${escapeHtml(cleanTarget)}">${cleanLabel}</a>`;
       });
 
+      out = applyColorMarkup(out);
+
       out = out.replace(/@@FN_(\d+)@@/g, (_, num) => {
         const fnText = footnotes[Number(num) - 1] || "";
         return `<sup class="footnote-ref" data-fn="${escapeHtml(fnText)}">[${num}]</sup>`;
@@ -483,7 +521,8 @@
           for (let k = idx + 1; k < 4; k++) counters[k] = 0;
           const numLabel = counters.slice(0, idx + 1).join(".") + ".";
           const rawTitle = hm[2].trim();
-          const slug = "sec-" + rawTitle.replace(/\s+/g, "-").replace(/[^\w가-힣-]/g, "");
+          const cleanSlugText = rawTitle.replace(/\{\{\{#[0-9a-fA-F]{3,8}\s+/g, "").replace(/\}\}\}/g, "");
+          const slug = "sec-" + cleanSlugText.replace(/\s+/g, "-").replace(/[^\w가-힣-]/g, "");
           toc.push({ level, numLabel, title: rawTitle, slug });
 
           secIdCounter++;
@@ -582,6 +621,13 @@
   }
 
   /* ---------------- DOM -> Namumark Serializer ---------------- */
+  function wrapColorNamumark(text, node) {
+    if (!text) return "";
+    const rawCol = (node.style && node.style.color) || (node.tagName === "FONT" ? node.getAttribute("color") : "");
+    const hex = normalizeColorToHex(rawCol);
+    return hex ? `{{{${hex} ${text}}}}` : text;
+  }
+
   function inlineNodeToNamumark(node) {
     if (node.nodeType === Node.TEXT_NODE) {
       return node.textContent;
@@ -595,22 +641,26 @@
     }
     if (tag === "A") {
       const text = node.textContent.trim();
+      let linkStr;
       if (node.classList.contains("ext-link") && node.getAttribute("href")) {
         const href = node.getAttribute("href");
-        return text && text !== href ? `[[${href}|${text}]]` : `[[${href}]]`;
+        linkStr = text && text !== href ? `[[${href}|${text}]]` : `[[${href}]]`;
+      } else {
+        const target = node.dataset.nav || text;
+        if (!target) linkStr = text;
+        else linkStr = text && text !== target ? `[[${target}|${text}]]` : `[[${target}]]`;
       }
-      const target = node.dataset.nav || text;
-      if (!target) return text;
-      return text && text !== target ? `[[${target}|${text}]]` : `[[${target}]]`;
+      return wrapColorNamumark(linkStr, node);
     }
     const inner = [...node.childNodes].map(inlineNodeToNamumark).join("");
-    if (tag === "STRONG" || tag === "B") return inner ? `'''${inner}'''` : "";
-    if (tag === "EM" || tag === "I") return inner ? `''${inner}''` : "";
-    if (tag === "DEL" || tag === "S") return inner ? `~~${inner}~~` : "";
-    if (tag === "U") return inner ? `__${inner}__` : "";
-    if (tag === "SUP") return inner ? `^^${inner}^^` : "";
-    if (tag === "SUB") return inner ? `,,${inner},,` : "";
-    return inner;
+    let res = inner;
+    if (tag === "STRONG" || tag === "B") res = inner ? `'''${inner}'''` : "";
+    else if (tag === "EM" || tag === "I") res = inner ? `''${inner}''` : "";
+    else if (tag === "DEL" || tag === "S") res = inner ? `~~${inner}~~` : "";
+    else if (tag === "U") res = inner ? `__${inner}__` : "";
+    else if (tag === "SUP") res = inner ? `^^${inner}^^` : "";
+    else if (tag === "SUB") res = inner ? `,,${inner},,` : "";
+    return wrapColorNamumark(res, node);
   }
 
   function blockContainerToNamumark(container) {
@@ -648,14 +698,14 @@
       }
       if (tag === "BLOCKQUOTE") {
         const qText = [...node.childNodes].map(inlineNodeToNamumark).join("").split(/\n/);
-        out.push(qText.map((l) => `> ${l.trim()}`).join("\n"));
+        out.push(qText.map((l) => `> ${wrapColorNamumark(l.trim(), node)}`).join("\n"));
         continue;
       }
       if (tag === "TABLE") {
         const rows = [...node.querySelectorAll("tr")];
         const tableLines = rows.map((tr) => {
           const cells = [...tr.children].map((cell) => {
-            const raw = [...cell.childNodes].map(inlineNodeToNamumark).join("").trim();
+            const raw = wrapColorNamumark([...cell.childNodes].map(inlineNodeToNamumark).join("").trim(), cell);
             return cell.tagName.toUpperCase() === "TH" && !raw.startsWith("'''") ? `'''${raw}'''` : raw;
           });
           return `|| ${cells.join(" || ")} ||`;
@@ -665,16 +715,16 @@
       }
       if (tag === "UL") {
         const items = [...node.querySelectorAll(":scope > li")];
-        out.push(items.map((li) => `* ${[...li.childNodes].map(inlineNodeToNamumark).join("").trim()}`).join("\n"));
+        out.push(items.map((li) => `* ${wrapColorNamumark([...li.childNodes].map(inlineNodeToNamumark).join("").trim(), li)}`).join("\n"));
         continue;
       }
       if (tag === "OL") {
         const items = [...node.querySelectorAll(":scope > li")];
-        out.push(items.map((li, idx) => `${idx + 1}. ${[...li.childNodes].map(inlineNodeToNamumark).join("").trim()}`).join("\n"));
+        out.push(items.map((li, idx) => `${idx + 1}. ${wrapColorNamumark([...li.childNodes].map(inlineNodeToNamumark).join("").trim(), li)}`).join("\n"));
         continue;
       }
       if (tag === "P" || tag === "DIV") {
-        const line = [...node.childNodes].map(inlineNodeToNamumark).join("").replace(/\u00a0/g, " ").trim();
+        const line = wrapColorNamumark([...node.childNodes].map(inlineNodeToNamumark).join("").replace(/\u00a0/g, " ").trim(), node);
         if (line) out.push(line);
       } else {
         const line = inlineNodeToNamumark(node).trim();
@@ -898,17 +948,32 @@
   }
 
   /* ---------------- View Renderers ---------------- */
-  function renderDocHeader(title, activeView, doc) {
+  function extractNavPayloadFromRaw(rawContent) {
+    const m = String(rawContent || "").match(/\{\{\{#!idol_nav\n([\s\S]*?)\n\}\}\}/);
+    if (!m) return null;
+    try {
+      return JSON.parse(m[1]);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function renderDocHeader(title, activeView, doc, opts = {}) {
     const isProtected = doc && doc.acl === "protected";
     const stars = doc ? doc.stars : 0;
     const starText = stars >= 1000 ? (stars / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(stars);
     const openDiscuss = hasOpenDiscussion(title);
     const updatedText = doc ? doc.updatedAt : "새 문서";
+    const logoUrl = opts.logoUrl || "";
+    const titleColorStyle = doc && doc.titleColor ? ` style="color:${escapeHtml(doc.titleColor)};"` : "";
 
     return `
       <div class="doc-header">
         <div class="doc-title-area">
-          <h1 id="editableDocTitle">${escapeHtml(title)}</h1>
+          <div class="doc-title-row">
+            ${logoUrl ? `<img class="team-logo-img doc-title-logo" id="docTitleLogoImg" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(title)} 로고" />` : ""}
+            <h1 id="editableDocTitle"${titleColorStyle}>${escapeHtml(title)}</h1>
+          </div>
           <div class="doc-meta-time">${doc ? `최근 수정 시각: ${escapeHtml(updatedText)}` : "아직 생성되지 않은 문서입니다."}</div>
         </div>
         <div class="doc-actions">
@@ -980,6 +1045,8 @@
     const content = targetRev.content;
     const cats = extractCategories(content);
     const parsed = parseWikiDocument(content, title);
+    const navPayload = extractNavPayloadFromRaw(content);
+    const headerLogoUrl = (parsed.infoboxPayload && parsed.infoboxPayload.logoUrl) || (navPayload && navPayload.logoUrl) || "";
     document.title = `${title} - ${siteName}`;
 
     const catHtml = cats.length > 0
@@ -997,7 +1064,7 @@
       ? `<div class="toc-box">
           <div class="toc-header" id="tocToggleBtn"><span>목차</span><span>⌄</span></div>
           <ul class="toc-list" id="tocList">
-            ${parsed.toc.map((t) => `<li class="toc-item toc-lvl-${Math.min(t.level, 3)}"><a href="#${escapeHtml(t.slug)}" data-scroll-to="${escapeHtml(t.slug)}">${escapeHtml(t.numLabel)}</a> ${escapeHtml(t.title)}</li>`).join("")}
+            ${parsed.toc.map((t) => `<li class="toc-item toc-lvl-${Math.min(t.level, 3)}"><a href="#${escapeHtml(t.slug)}" data-scroll-to="${escapeHtml(t.slug)}">${escapeHtml(t.numLabel)}</a> ${applyColorMarkup(escapeHtml(t.title))}</li>`).join("")}
           </ul>
         </div>`
       : "";
@@ -1019,7 +1086,7 @@
       : "";
 
     main.innerHTML = `
-      ${renderDocHeader(title, "view", doc)}
+      ${renderDocHeader(title, "view", doc, { logoUrl: headerLogoUrl })}
       ${fromRedirect ? `<div class="redirect-banner"><strong>${escapeHtml(fromRedirect)}</strong>에서 넘어왔습니다. (<a data-nav-raw-redir="${escapeHtml(fromRedirect)}">넘겨주기 문서 편집</a>)</div>` : ""}
       ${revParam ? `<div class="redirect-banner">현재 과거 리비전 <strong>r${targetRev.rev}</strong> (${targetRev.createdAt})을(를) 열람하고 있습니다. <a data-nav="${escapeHtml(title)}">최신 버전으로 이동</a></div>` : ""}
       ${catHtml}
@@ -1077,6 +1144,9 @@
 
     const cats = extractCategories(rawContent);
     const parsed = parseWikiDocument(rawContent, title);
+    const navPayloadInit = extractNavPayloadFromRaw(rawContent);
+    pendingEditNavLogoUrl = (navPayloadInit && navPayloadInit.logoUrl) || "";
+    pendingEditInfoboxLogoUrl = (parsed.infoboxPayload && parsed.infoboxPayload.logoUrl) || "";
     pendingEditImageUrl = parsed.infoboxPayload ? (parsed.infoboxPayload.imageUrl || "") : "";
     pendingEditPhotoMeta = parsed.infoboxPayload ? {
       groupLabel: parsed.infoboxPayload.groupLabel || (parsed.infoboxPayload.isTeam ? "걸그룹" : "K-POP"),
@@ -1104,21 +1174,20 @@
       </div>
     `;
 
-    const tocHtml = parsed.toc.length > 0
-      ? `<div class="toc-box">
-          <div class="toc-header"><span>목차 (제목 수정 시 자동 반영)</span></div>
-          <ul class="toc-list">
-            ${parsed.toc.map((t) => `<li class="toc-item toc-lvl-${Math.min(t.level, 3)}"><span>${escapeHtml(t.numLabel)}</span> ${escapeHtml(t.title)}</li>`).join("")}
-          </ul>
-        </div>`
-      : "";
+    const tocHtml = `
+      <div class="toc-box" id="editableTocBox">
+        <div class="toc-header"><span>목차 (드래그 순서 · 추가/삭제)</span></div>
+        <ul class="toc-list" id="editableTocList"></ul>
+        <button type="button" class="edit-inline-add-btn" id="addTocSectionBtn" style="margin-top:8px;width:100%;">+ 목차 추가</button>
+      </div>
+    `;
 
     const infoboxHtml = parsed.infoboxPayload ? renderIdolInfobox(parsed.infoboxPayload, state.docs) : "";
 
     main.innerHTML = `
       <div class="full-edit-banner">
         <div class="full-edit-banner-top">
-          <div class="full-edit-badge">✏️ 전체 페이지 편집 모드 활성화 — 문서 제목, 분류, 틀, 인포박스, 본문, 사이드바까지 클릭해서 바로 수정하세요</div>
+          <div class="full-edit-badge">✏️ 전체 페이지 편집 모드 — 제목, 글자색, 목차 순서, 로고, 프레임, 본문까지 직접 수정하세요</div>
           <div class="full-edit-controls">
             <button type="button" class="btn-xs" id="addSectionBtn">+ 문단 추가</button>
             ${!infoboxHtml ? `<button type="button" class="btn-xs" id="addInfoboxBtn">+ 아이돌 팀 인포박스 추가</button>` : ""}
@@ -1131,9 +1200,27 @@
         <div class="full-edit-banner-bottom">
           <input class="form-input" id="fullEditSummaryInput" type="text" placeholder="편집 요약을 입력하세요 (예: 프로필 및 활동 내용 수정)" style="flex:1;min-width:220px;padding:5px 10px;" />
         </div>
+        <div class="full-edit-color-bar">
+          <div class="color-tool-group" title="편집 중인 텍스트를 드래그해 선택한 뒤 색상을 적용하세요">
+            <span>선택 글자색:</span>
+            <input type="color" class="color-tool-input" id="selTextColorInput" value="#d94862" />
+            <button type="button" class="btn-xs" id="applySelTextColorBtn">적용</button>
+            <button type="button" class="btn-xs" id="clearSelTextColorBtn">초기화</button>
+          </div>
+          <div class="color-tool-group" title="사이트 전체 기본 본문 글자색 변경">
+            <span>전체 글자색:</span>
+            <input type="color" class="color-tool-input" id="globalTextColorInput" value="${escapeHtml(state.customTextColor || "#212529")}" />
+            <button type="button" class="btn-xs" id="resetGlobalTextColorBtn">기본</button>
+          </div>
+          <div class="color-tool-group" title="링크 및 목차 번호 색상 변경">
+            <span>링크·번호색:</span>
+            <input type="color" class="color-tool-input" id="globalLinkColorInput" value="${escapeHtml(state.customLinkColor || "#0275d8")}" />
+            <button type="button" class="btn-xs" id="resetGlobalLinkColorBtn">기본</button>
+          </div>
+        </div>
       </div>
 
-      ${renderDocHeader(title, "edit", doc)}
+      ${renderDocHeader(title, "edit", doc, { logoUrl: pendingEditInfoboxLogoUrl || pendingEditNavLogoUrl })}
       ${doc && doc.acl === "protected" ? `<div class="redirect-banner">이 문서는 <strong>ACL 보호</strong> 상태입니다. (우측 ⋮ 메뉴에서 ACL 해제 후 저장하거나 토론을 이용하세요.)</div>` : ""}
       ${catEditorHtml}
       <div id="editableTopArea">${parsed.topHtml}</div>
@@ -1146,10 +1233,12 @@
         ${state.customFooterHtml || `이 저작물은 <strong>CC BY-NC-SA 2.0 KR</strong>에 따라 이용할 수 있습니다. (단, 라이선스가 명시된 일부 문서 및 삽화 제외)<br>기여하신 문서의 저작권은 각 기여자에게 있으며, 각 기여자는 기여하신 부분의 저작권을 갖습니다. · <em>${escapeHtml(siteName)}</em>`}
       </footer>
       <input type="file" id="infoboxPhotoFileInput" accept="image/*" style="display:none;" />
+      <input type="file" id="teamLogoFileInput" accept="image/*" style="display:none;" />
     `;
 
     bindDocHeaderEvents(title, doc);
     activateInlineEditors(main);
+    bindEditColorControls();
 
     if (secParam) {
       const targetHeading = [...main.querySelectorAll(".wiki-sec-title-text")].find((el) => el.textContent.trim() === secParam);
@@ -1169,13 +1258,15 @@
       bindRemoveButtons(chip);
     };
 
-    document.getElementById("addSectionBtn").onclick = () => {
+    const addNewSection = (focusInToc = false) => {
       const bodyArea = document.getElementById("editableBodyArea");
-      const secCount = bodyArea.querySelectorAll(".wiki-section-block").length + 1;
+      const secCount = bodyArea.querySelectorAll(":scope > .wiki-section-block").length + 1;
+      const uid = "sec_uid_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5);
       const newId = "secbody_new_" + Date.now();
       const secEl = document.createElement("section");
       secEl.className = "wiki-section-block";
       secEl.dataset.secLevel = "2";
+      secEl.dataset.secUid = uid;
       secEl.innerHTML = `
         <div class="wiki-heading wiki-h2">
           <span class="wiki-heading-left"><span class="sec-chevron">⌄</span> <span class="wiki-sec-num">${secCount}.</span> <span class="wiki-sec-title-text" contenteditable="true">새 문단</span></span>
@@ -1187,19 +1278,30 @@
       `;
       bodyArea.appendChild(secEl);
       bindRemoveButtons(secEl);
-      secEl.querySelector(".wiki-sec-title-text").focus();
+      bindSectionTitleSync(secEl);
+      rebuildEditableToc(main);
+      if (focusInToc) {
+        const tocTitleEl = main.querySelector(`#editableTocList [data-sec-uid="${uid}"] .toc-edit-title`);
+        if (tocTitleEl) tocTitleEl.focus();
+      } else {
+        secEl.querySelector(".wiki-sec-title-text")?.focus();
+      }
     };
+
+    document.getElementById("addSectionBtn").onclick = () => addNewSection(false);
+    document.getElementById("addTocSectionBtn").onclick = () => addNewSection(true);
 
     const addInfoBtn = document.getElementById("addInfoboxBtn");
     if (addInfoBtn) {
       addInfoBtn.onclick = () => {
         const tplParsed = parseWikiDocument(createIdolTeamTemplate(title), title);
         pendingEditImageUrl = "";
+        pendingEditInfoboxLogoUrl = "";
         pendingEditPhotoMeta = null;
         const splitArea = document.getElementById("editableSplitArea");
         splitArea.insertAdjacentHTML("beforeend", renderIdolInfobox(tplParsed.infoboxPayload, state.docs));
         addInfoBtn.remove();
-        activateInlineEditors(splitArea);
+        activateInlineEditors(main);
       };
     }
 
@@ -1216,6 +1318,7 @@
       isPageEditMode = false;
       document.body.classList.remove("is-page-editing");
       cleanupChromeEditable();
+      applySiteColors();
       openDoc(title, { ignoreRedirect: true });
     };
 
@@ -1223,6 +1326,7 @@
   }
 
   function cleanupChromeEditable() {
+    lastEditableRange = null;
     ["brandTitleText", "sideTrendingTitle", "sideRecentTitle"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.removeAttribute("contenteditable");
@@ -1237,52 +1341,496 @@
       btn.onclick = () => btn.closest("tr")?.remove();
     });
     scopeEl.querySelectorAll(".sec-remove-btn").forEach((btn) => {
-      btn.onclick = () => btn.closest(".wiki-section-block")?.remove();
+      btn.onclick = () => {
+        btn.closest(".wiki-section-block")?.remove();
+        rebuildEditableToc(document.getElementById("mainCard"));
+      };
     });
+  }
+
+  function bindEditColorControls() {
+    const selInput = document.getElementById("selTextColorInput");
+    const applyBtn = document.getElementById("applySelTextColorBtn");
+    const clearBtn = document.getElementById("clearSelTextColorBtn");
+    const globalTextInput = document.getElementById("globalTextColorInput");
+    const resetGlobalTextBtn = document.getElementById("resetGlobalTextColorBtn");
+    const globalLinkInput = document.getElementById("globalLinkColorInput");
+    const resetGlobalLinkBtn = document.getElementById("resetGlobalLinkColorBtn");
+
+    function restoreSelectionInEditable() {
+      const sel = window.getSelection();
+      if (!sel) return null;
+      const anchor = sel.anchorNode;
+      const activeEl = anchor ? (anchor.nodeType === 1 ? anchor : anchor.parentElement) : null;
+      if (activeEl && activeEl.closest('[contenteditable="true"]') && !sel.isCollapsed) {
+        return sel;
+      }
+      if (lastEditableRange) {
+        const rangeNode = lastEditableRange.commonAncestorContainer;
+        const rangeEl = rangeNode.nodeType === 1 ? rangeNode : rangeNode.parentElement;
+        const ceHost = rangeEl ? rangeEl.closest('[contenteditable="true"]') : null;
+        if (ceHost && document.activeElement !== ceHost) {
+          ceHost.focus({ preventScroll: true });
+        }
+        sel.removeAllRanges();
+        sel.addRange(lastEditableRange);
+        return sel;
+      }
+      return null;
+    }
+
+    function applySelectionColor(hexColor) {
+      const sel = restoreSelectionInEditable();
+      if (!sel || sel.isCollapsed) {
+        showToast("먼저 색을 바꿀 텍스트를 마우스로 드래그해 선택하세요");
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const docTitleEl = document.getElementById("editableDocTitle");
+      if (docTitleEl && docTitleEl.contains(range.commonAncestorContainer)) {
+        docTitleEl.style.color = hexColor || "";
+        return;
+      }
+      if (hexColor) {
+        try { document.execCommand("styleWithCSS", false, true); } catch (_) {}
+        document.execCommand("foreColor", false, hexColor);
+      } else {
+        const container = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+        if (container) {
+          const ceRoot = container.closest('[contenteditable="true"]') || container;
+          ceRoot.querySelectorAll("[style*='color'], font[color]").forEach((el) => {
+            if (range.intersectsNode(el)) {
+              el.style.color = "";
+              if (el.tagName === "FONT") el.removeAttribute("color");
+            }
+          });
+        }
+      }
+      if (sel.rangeCount > 0) {
+        lastEditableRange = sel.getRangeAt(0).cloneRange();
+      }
+    }
+
+    if (applyBtn && selInput) {
+      applyBtn.onmousedown = (e) => e.preventDefault();
+      applyBtn.onclick = () => applySelectionColor(selInput.value);
+      selInput.oninput = () => {
+        if (lastEditableRange) applySelectionColor(selInput.value);
+      };
+    }
+    if (clearBtn) {
+      clearBtn.onmousedown = (e) => e.preventDefault();
+      clearBtn.onclick = () => applySelectionColor(null);
+    }
+
+    if (globalTextInput) {
+      globalTextInput.oninput = (e) => {
+        state.customTextColor = e.target.value;
+        applySiteColors();
+      };
+    }
+    if (resetGlobalTextBtn && globalTextInput) {
+      resetGlobalTextBtn.onclick = () => {
+        state.customTextColor = "";
+        globalTextInput.value = "#212529";
+        applySiteColors();
+      };
+    }
+    if (globalLinkInput) {
+      globalLinkInput.oninput = (e) => {
+        state.customLinkColor = e.target.value;
+        applySiteColors();
+      };
+    }
+    if (resetGlobalLinkBtn && globalLinkInput) {
+      resetGlobalLinkBtn.onclick = () => {
+        state.customLinkColor = "";
+        globalLinkInput.value = "#0275d8";
+        applySiteColors();
+      };
+    }
+  }
+
+  function enableDragReorder(container, itemSelector, onReordered, isHorizontal = false) {
+    if (!container || container.dataset.dragBound === "1") return;
+    container.dataset.dragBound = "1";
+    let draggedEl = null;
+    let allowDrag = false;
+
+    container.addEventListener("mousedown", (e) => {
+      allowDrag = Boolean(e.target.closest(".drag-handle"));
+    });
+
+    container.addEventListener("dragstart", (e) => {
+      const item = e.target.closest(itemSelector);
+      if (!item || !allowDrag) {
+        e.preventDefault();
+        return;
+      }
+      draggedEl = item;
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", "");
+      }
+    });
+
+    container.addEventListener("dragover", (e) => {
+      if (!draggedEl) return;
+      const target = e.target.closest(itemSelector);
+      if (!target || target === draggedEl || target.parentNode !== container) return;
+      e.preventDefault();
+      container.querySelectorAll(".drag-over-target").forEach((el) => el.classList.remove("drag-over-target"));
+      target.classList.add("drag-over-target");
+      const rect = target.getBoundingClientRect();
+      const before = isHorizontal
+        ? e.clientX < rect.left + rect.width / 2
+        : e.clientY < rect.top + rect.height / 2;
+      if (before) {
+        container.insertBefore(draggedEl, target);
+      } else {
+        container.insertBefore(draggedEl, target.nextSibling);
+      }
+    });
+
+    const finishDrag = () => {
+      container.querySelectorAll(".drag-over-target").forEach((el) => el.classList.remove("drag-over-target"));
+      if (draggedEl) {
+        draggedEl = null;
+        allowDrag = false;
+        if (typeof onReordered === "function") onReordered();
+      }
+    };
+
+    container.addEventListener("drop", (e) => {
+      if (draggedEl) e.preventDefault();
+      finishDrag();
+    });
+    container.addEventListener("dragend", finishDrag);
+  }
+
+  function bindSectionTitleSync(sec) {
+    const titleTxt = sec.querySelector(".wiki-sec-title-text");
+    if (!titleTxt || titleTxt.dataset.syncBound === "1") return;
+    titleTxt.dataset.syncBound = "1";
+    titleTxt.addEventListener("input", () => {
+      const uid = sec.dataset.secUid;
+      const tocTitleEl = document.querySelector(`#editableTocList [data-sec-uid="${uid}"] .toc-edit-title`);
+      if (tocTitleEl && tocTitleEl !== document.activeElement) {
+        tocTitleEl.innerHTML = titleTxt.innerHTML;
+      }
+    });
+  }
+
+  function rebuildEditableToc(main) {
+    const scope = main || document.getElementById("mainCard");
+    if (!scope) return;
+    const bodyArea = scope.querySelector("#editableBodyArea");
+    const tocList = scope.querySelector("#editableTocList");
+    if (!bodyArea || !tocList) return;
+
+    const secs = [...bodyArea.querySelectorAll(":scope > .wiki-section-block")];
+    const counters = [0, 0, 0, 0];
+    const rowsHtml = [];
+
+    secs.forEach((sec, idx) => {
+      if (!sec.dataset.secUid) {
+        sec.dataset.secUid = "sec_uid_" + idx + "_" + Math.random().toString(36).slice(2, 6);
+      }
+      const uid = sec.dataset.secUid;
+      const rawLvl = Number(sec.dataset.secLevel || 2);
+      const level = Math.max(1, Math.min(4, rawLvl - 1));
+      const cIdx = Math.min(level - 1, 3);
+      counters[cIdx]++;
+      for (let k = cIdx + 1; k < 4; k++) counters[k] = 0;
+      const numLabel = counters.slice(0, cIdx + 1).join(".") + ".";
+
+      const numSpan = sec.querySelector(".wiki-sec-num");
+      if (numSpan) numSpan.textContent = numLabel;
+      const headingDiv = sec.querySelector(".wiki-heading");
+      if (headingDiv) {
+        headingDiv.classList.remove("wiki-h2", "wiki-h3", "wiki-h4");
+        headingDiv.classList.add(level === 1 ? "wiki-h2" : level === 2 ? "wiki-h3" : "wiki-h4");
+      }
+
+      const titleEl = sec.querySelector(".wiki-sec-title-text");
+      const titleHtml = titleEl ? titleEl.innerHTML : "제목";
+      rowsHtml.push(`
+        <li class="toc-edit-row toc-lvl-${Math.min(level, 3)}" draggable="true" data-sec-uid="${escapeHtml(uid)}">
+          <span class="drag-handle" title="드래그하여 목차 순서 변경">⋮⋮</span>
+          <button type="button" class="toc-lvl-btn" data-lvl-delta="-1" title="상위 목차로">◀</button>
+          <button type="button" class="toc-lvl-btn" data-lvl-delta="1" title="하위 목차로">▶</button>
+          <span class="toc-num-label">${escapeHtml(numLabel)}</span>
+          <span class="toc-edit-title" contenteditable="true">${titleHtml}</span>
+          <button type="button" class="edit-chip-remove toc-del-btn" title="목차 및 문단 삭제">×</button>
+        </li>
+      `);
+    });
+
+    tocList.innerHTML = rowsHtml.join("") || `<li style="color:var(--text-muted);font-size:12.5px;padding:4px 0;">등록된 목차가 없습니다. 아래 버튼으로 추가하세요.</li>`;
+
+    tocList.querySelectorAll(".toc-edit-row").forEach((row) => {
+      const uid = row.dataset.secUid;
+      const targetSec = () => [...bodyArea.querySelectorAll(":scope > .wiki-section-block")].find((s) => s.dataset.secUid === uid);
+
+      const editTitle = row.querySelector(".toc-edit-title");
+      if (editTitle) {
+        editTitle.addEventListener("input", () => {
+          const sec = targetSec();
+          const secTitle = sec?.querySelector(".wiki-sec-title-text");
+          if (secTitle) secTitle.innerHTML = editTitle.innerHTML;
+        });
+        editTitle.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            editTitle.blur();
+          }
+        });
+      }
+
+      row.querySelectorAll(".toc-lvl-btn").forEach((btn) => {
+        btn.onclick = () => {
+          const sec = targetSec();
+          if (!sec) return;
+          const cur = Number(sec.dataset.secLevel || 2);
+          const next = Math.max(2, Math.min(4, cur + Number(btn.dataset.lvlDelta)));
+          sec.dataset.secLevel = String(next);
+          rebuildEditableToc(scope);
+        };
+      });
+
+      const delBtn = row.querySelector(".toc-del-btn");
+      if (delBtn) {
+        delBtn.onclick = () => {
+          targetSec()?.remove();
+          rebuildEditableToc(scope);
+        };
+      }
+    });
+
+    enableDragReorder(tocList, ".toc-edit-row", () => {
+      const orderedUids = [...tocList.querySelectorAll(".toc-edit-row")].map((r) => r.dataset.secUid);
+      const secMap = new Map();
+      bodyArea.querySelectorAll(":scope > .wiki-section-block").forEach((s) => secMap.set(s.dataset.secUid, s));
+      orderedUids.forEach((uid) => {
+        const s = secMap.get(uid);
+        if (s) bodyArea.appendChild(s);
+      });
+      rebuildEditableToc(scope);
+    }, false);
+  }
+
+  function syncTeamLogosInEditView(main) {
+    const scope = main || document.getElementById("mainCard");
+    if (!scope) return;
+
+    const navWrap = scope.querySelector(".idol-navbox-title-wrap");
+    if (navWrap) {
+      let img = navWrap.querySelector(".team-logo-img.nav-logo");
+      if (pendingEditNavLogoUrl) {
+        if (!img) {
+          img = document.createElement("img");
+          img.className = "team-logo-img nav-logo";
+          img.alt = "팀 로고";
+          navWrap.prepend(img);
+        }
+        img.src = pendingEditNavLogoUrl;
+      } else if (img) {
+        img.remove();
+      }
+      const clrNav = scope.querySelector("#clearNavLogoBtn");
+      if (clrNav) clrNav.style.display = pendingEditNavLogoUrl ? "inline-block" : "none";
+    }
+
+    const infoWrap = scope.querySelector(".infobox-idol-name-wrap");
+    if (infoWrap) {
+      let img = infoWrap.querySelector(".team-logo-img.infobox-logo");
+      if (pendingEditInfoboxLogoUrl) {
+        if (!img) {
+          img = document.createElement("img");
+          img.className = "team-logo-img infobox-logo";
+          img.alt = "팀 로고";
+          infoWrap.prepend(img);
+        }
+        img.src = pendingEditInfoboxLogoUrl;
+      } else if (img) {
+        img.remove();
+      }
+      const clrInfo = scope.querySelector("#clearInfoboxLogoBtn");
+      if (clrInfo) clrInfo.style.display = pendingEditInfoboxLogoUrl ? "inline-block" : "none";
+    }
+
+    const titleRow = scope.querySelector(".doc-title-row");
+    if (titleRow) {
+      const effectiveLogo = pendingEditInfoboxLogoUrl || pendingEditNavLogoUrl;
+      let img = titleRow.querySelector(".team-logo-img.doc-title-logo");
+      if (effectiveLogo) {
+        if (!img) {
+          img = document.createElement("img");
+          img.className = "team-logo-img doc-title-logo";
+          img.id = "docTitleLogoImg";
+          img.alt = "팀 로고";
+          titleRow.prepend(img);
+        }
+        img.src = effectiveLogo;
+      } else if (img) {
+        img.remove();
+      }
+    }
+  }
+
+  function readLogoFileAsDataUrl(file, callback) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = String(reader.result || "");
+      if (file.type === "image/gif" || file.type === "image/svg+xml" || file.size <= 100 * 1024) {
+        callback(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 240;
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          callback(rawUrl);
+          return;
+        }
+        if (w > maxSide || h > maxSide) {
+          const ratio = Math.min(maxSide / w, maxSide / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          callback(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const pngUrl = canvas.toDataURL("image/png");
+        callback(pngUrl && pngUrl.length < rawUrl.length ? pngUrl : rawUrl);
+      };
+      img.onerror = () => callback(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
   }
 
   function activateInlineEditors(main) {
     const titleEl = document.getElementById("editableDocTitle");
     if (titleEl) titleEl.setAttribute("contenteditable", "true");
 
+    const openLogoUploadFor = (target) => {
+      const logoInput = document.getElementById("teamLogoFileInput");
+      if (!logoInput) return;
+      logoInput.onchange = (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file || !file.type.startsWith("image/")) return;
+        readLogoFileAsDataUrl(file, (dataUrl) => {
+          if (target === "nav") {
+            pendingEditNavLogoUrl = dataUrl;
+            if (!pendingEditInfoboxLogoUrl) pendingEditInfoboxLogoUrl = dataUrl;
+          } else {
+            pendingEditInfoboxLogoUrl = dataUrl;
+            if (!pendingEditNavLogoUrl) pendingEditNavLogoUrl = dataUrl;
+          }
+          syncTeamLogosInEditView(main);
+        });
+      };
+      logoInput.click();
+    };
+
+    const promptLogoUrlFor = (target) => {
+      const currentUrl = target === "nav" ? pendingEditNavLogoUrl : pendingEditInfoboxLogoUrl;
+      openModal("팀 로고 이미지 URL 입력", `
+        <p style="margin-top:0;">팀명 옆에 표시할 로고 이미지 주소를 입력하세요.</p>
+        <input class="form-input" id="modalLogoUrlInput" type="url" value="${escapeHtml(/^https?:\/\//i.test(currentUrl) ? currentUrl : "")}" placeholder="https://example.com/logo.png" />
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+          <button type="button" class="btn-secondary" id="cancelLogoUrlModalBtn">취소</button>
+          <button type="button" class="btn-primary" id="applyLogoUrlModalBtn">적용</button>
+        </div>
+      `);
+      document.getElementById("cancelLogoUrlModalBtn").onclick = () => closeModal();
+      document.getElementById("applyLogoUrlModalBtn").onclick = () => {
+        const val = document.getElementById("modalLogoUrlInput").value.trim();
+        if (target === "nav") {
+          pendingEditNavLogoUrl = val;
+          if (val && !pendingEditInfoboxLogoUrl) pendingEditInfoboxLogoUrl = val;
+        } else {
+          pendingEditInfoboxLogoUrl = val;
+          if (val && !pendingEditNavLogoUrl) pendingEditNavLogoUrl = val;
+        }
+        closeModal();
+        syncTeamLogosInEditView(main);
+      };
+    };
+
     // Navbox editing
     const navbox = main.querySelector(".idol-navbox");
     if (navbox) {
       let navPayload = {};
       try { navPayload = JSON.parse(navbox.dataset.idolNav || "{}"); } catch (_) {}
+      const navHead = navbox.querySelector(".idol-navbox-head");
       const navTitleEl = navbox.querySelector(".idol-navbox-title");
       const navSubEl = navbox.querySelector(".idol-navbox-subhead");
       if (navTitleEl) navTitleEl.setAttribute("contenteditable", "true");
       if (navSubEl) navSubEl.setAttribute("contenteditable", "true");
 
+      if (navHead && !navHead.querySelector("#navAccentColorInput")) {
+        navHead.insertAdjacentHTML("beforeend", `
+          <div class="header-edit-controls">
+            <span>배경색:</span>
+            <input type="color" id="navAccentColorInput" value="${escapeHtml(navPayload.accent || "#00a495")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+            <span>글자색:</span>
+            <input type="color" id="navTextColorInput" value="${escapeHtml(navPayload.textColor || "#ffffff")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+            <button type="button" class="btn-xs" id="uploadNavLogoBtn">🏷️ 로고</button>
+            <button type="button" class="btn-xs" id="urlNavLogoBtn" title="로고 URL 입력">🔗</button>
+            <button type="button" class="btn-xs" id="clearNavLogoBtn" style="display:${pendingEditNavLogoUrl ? "inline-block" : "none"};">로고 ×</button>
+          </div>
+        `);
+        document.getElementById("navAccentColorInput").oninput = (e) => {
+          navbox.style.setProperty("--nav-accent", e.target.value);
+        };
+        document.getElementById("navTextColorInput").oninput = (e) => {
+          navbox.style.setProperty("--nav-text", e.target.value);
+        };
+        document.getElementById("uploadNavLogoBtn").onclick = () => openLogoUploadFor("nav");
+        document.getElementById("urlNavLogoBtn").onclick = () => promptLogoUrlFor("nav");
+        document.getElementById("clearNavLogoBtn").onclick = () => {
+          pendingEditNavLogoUrl = "";
+          syncTeamLogosInEditView(main);
+        };
+      }
+
       const body = navbox.querySelector(".idol-navbox-body");
-      if (body) {
+      if (body && !body.querySelector("#editableNavMembers")) {
         body.classList.add("open");
         const members = Array.isArray(navPayload.members) ? navPayload.members : [];
         body.innerHTML = `
           <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;" id="editableNavMembers">
             ${members.map((m) => `
-              <span class="edit-cat-chip idol-member-chip">
+              <span class="edit-cat-chip idol-member-chip" draggable="true">
+                <span class="drag-handle" title="드래그하여 멤버 순서 변경">⋮⋮</span>
                 <span class="edit-nav-member-text" contenteditable="true">${escapeHtml(m)}</span>
                 <button type="button" class="edit-chip-remove" title="멤버 삭제">×</button>
               </span>
             `).join("")}
             <button type="button" class="edit-inline-add-btn" id="addNavMemberBtn">+ 멤버</button>
-            <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;margin-left:6px;">
-              테마색 <input type="color" id="navAccentColorInput" value="${escapeHtml(navPayload.accent || "#00a495")}" style="width:24px;height:20px;border:0;padding:0;background:none;cursor:pointer;" />
-            </label>
           </div>
         `;
+        const navMembersEl = document.getElementById("editableNavMembers");
+        enableDragReorder(navMembersEl, ".idol-member-chip", null, true);
         document.getElementById("addNavMemberBtn").onclick = () => {
           const chip = document.createElement("span");
           chip.className = "edit-cat-chip idol-member-chip";
-          chip.innerHTML = `<span class="edit-nav-member-text" contenteditable="true">새 멤버</span><button type="button" class="edit-chip-remove" title="멤버 삭제">×</button>`;
-          document.getElementById("editableNavMembers").insertBefore(chip, document.getElementById("addNavMemberBtn"));
+          chip.setAttribute("draggable", "true");
+          chip.innerHTML = `<span class="drag-handle" title="드래그하여 멤버 순서 변경">⋮⋮</span><span class="edit-nav-member-text" contenteditable="true">새 멤버</span><button type="button" class="edit-chip-remove" title="멤버 삭제">×</button>`;
+          navMembersEl.insertBefore(chip, document.getElementById("addNavMemberBtn"));
           bindRemoveButtons(chip);
           chip.querySelector(".edit-nav-member-text").focus();
-        };
-        document.getElementById("navAccentColorInput").oninput = (e) => {
-          navbox.style.setProperty("--nav-accent", e.target.value);
         };
       }
     }
@@ -1323,9 +1871,14 @@
       const headerEl = infobox.querySelector(".infobox-idol-header");
       if (headerEl && !headerEl.querySelector("#infoboxAccentColorInput")) {
         headerEl.insertAdjacentHTML("beforeend", `
-          <div style="margin-top:5px;font-size:11px;display:flex;justify-content:center;align-items:center;gap:6px;">
+          <div class="header-edit-controls">
             <span>강조색:</span>
-            <input type="color" id="infoboxAccentColorInput" value="${escapeHtml(infoPayload.accent || "#00a495")}" style="width:26px;height:20px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+            <input type="color" id="infoboxAccentColorInput" value="${escapeHtml(infoPayload.accent || "#00a495")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+            <span>글자색:</span>
+            <input type="color" id="infoboxTextColorInput" value="${escapeHtml(infoPayload.textColor || "#ffffff")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
+            <button type="button" class="btn-xs" id="uploadInfoboxLogoBtn">🏷️ 로고</button>
+            <button type="button" class="btn-xs" id="urlInfoboxLogoBtn" title="로고 URL 입력">🔗</button>
+            <button type="button" class="btn-xs" id="clearInfoboxLogoBtn" style="display:${pendingEditInfoboxLogoUrl ? "inline-block" : "none"};">로고 ×</button>
           </div>
         `);
         document.getElementById("infoboxAccentColorInput").oninput = (e) => {
@@ -1333,6 +1886,15 @@
           if (!pendingEditImageUrl) {
             refreshInfoboxPhotoPreview(infobox, infoPayload);
           }
+        };
+        document.getElementById("infoboxTextColorInput").oninput = (e) => {
+          infobox.style.setProperty("--box-text", e.target.value);
+        };
+        document.getElementById("uploadInfoboxLogoBtn").onclick = () => openLogoUploadFor("infobox");
+        document.getElementById("urlInfoboxLogoBtn").onclick = () => promptLogoUrlFor("infobox");
+        document.getElementById("clearInfoboxLogoBtn").onclick = () => {
+          pendingEditInfoboxLogoUrl = "";
+          syncTeamLogosInEditView(main);
         };
       }
 
@@ -1437,14 +1999,19 @@
       const tbody = infobox.querySelector(".infobox-table tbody");
       if (tbody) {
         tbody.querySelectorAll("tr").forEach((tr) => {
+          tr.setAttribute("draggable", "true");
           const th = tr.querySelector("th");
-          const td = tr.querySelector("td");
+          const td = [...tr.children].find((el) => el.tagName === "TD" && !el.classList.contains("infobox-row-drag") && !el.classList.contains("infobox-row-actions"));
           if (th) th.setAttribute("contenteditable", "true");
           if (td) td.setAttribute("contenteditable", "true");
+          if (!tr.querySelector(".infobox-row-drag")) {
+            tr.insertAdjacentHTML("afterbegin", `<td class="infobox-row-drag"><span class="drag-handle" title="드래그하여 항목 순서 변경">⋮⋮</span></td>`);
+          }
           if (!tr.querySelector(".infobox-row-actions")) {
             tr.insertAdjacentHTML("beforeend", `<td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="행 삭제">×</button></td>`);
           }
         });
+        enableDragReorder(tbody, "tr", null, false);
         if (!infobox.querySelector("#addInfoboxRowBtn")) {
           infobox.insertAdjacentHTML("beforeend", `
             <div style="padding:6px 8px;text-align:center;border-top:1px solid var(--border-main);background:var(--bg-subtle);">
@@ -1453,7 +2020,8 @@
           `);
           document.getElementById("addInfoboxRowBtn").onclick = () => {
             const tr = document.createElement("tr");
-            tr.innerHTML = `<th contenteditable="true">항목</th><td contenteditable="true">내용 입력</td><td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="행 삭제">×</button></td>`;
+            tr.setAttribute("draggable", "true");
+            tr.innerHTML = `<td class="infobox-row-drag"><span class="drag-handle" title="드래그하여 항목 순서 변경">⋮⋮</span></td><th contenteditable="true">항목</th><td contenteditable="true">내용 입력</td><td class="infobox-row-actions"><button type="button" class="edit-row-remove" title="행 삭제">×</button></td>`;
             tbody.appendChild(tr);
             bindRemoveButtons(tr);
             tr.querySelector("th").focus();
@@ -1462,7 +2030,7 @@
       }
     }
 
-    // Sections & Body editing
+    // Sections & Body editing + TOC Sync
     main.querySelectorAll(".wiki-section-block").forEach((sec) => {
       const titleTxt = sec.querySelector(".wiki-sec-title-text");
       if (titleTxt) titleTxt.setAttribute("contenteditable", "true");
@@ -1475,7 +2043,9 @@
         secBody.classList.remove("collapsed");
         secBody.setAttribute("contenteditable", "true");
       }
+      bindSectionTitleSync(sec);
     });
+    rebuildEditableToc(main);
 
     // Fold blocks inside body
     main.querySelectorAll(".fold-block").forEach((fb) => {
@@ -1523,6 +2093,7 @@
       });
     }
 
+    syncTeamLogosInEditView(main);
     bindRemoveButtons(main);
   }
 
@@ -1715,7 +2286,15 @@
     });
 
     // 2. Collect Document Title & Categories
-    const newTitle = (document.getElementById("editableDocTitle")?.textContent || origTitle).trim() || origTitle;
+    const docTitleEl = document.getElementById("editableDocTitle");
+    const newTitle = (docTitleEl?.textContent || origTitle).trim() || origTitle;
+    let docTitleColor = normalizeColorToHex(docTitleEl?.style?.color || "");
+    if (!docTitleColor && docTitleEl) {
+      const coloredChild = docTitleEl.querySelector("[style*='color'], font[color]");
+      if (coloredChild) {
+        docTitleColor = normalizeColorToHex(coloredChild.style?.color || coloredChild.getAttribute("color") || "");
+      }
+    }
     const cats = [...document.querySelectorAll("#editableCatList .edit-cat-text")]
       .map((el) => el.textContent.trim())
       .filter(Boolean);
@@ -1729,10 +2308,14 @@
     if (navbox) {
       let origNav = {};
       try { origNav = JSON.parse(navbox.dataset.idolNav || "{}"); } catch (_) {}
+      const navTitleEl = navbox.querySelector(".idol-navbox-title");
+      const navSubEl = navbox.querySelector(".idol-navbox-subhead");
       const navData = {
-        title: navbox.querySelector(".idol-navbox-title")?.textContent.trim() || origNav.title || "그룹",
-        subtitle: navbox.querySelector(".idol-navbox-subhead")?.textContent.trim() || "",
+        title: (navTitleEl ? [...navTitleEl.childNodes].map(inlineNodeToNamumark).join("").trim() : "") || origNav.title || "그룹",
+        subtitle: navSubEl ? [...navSubEl.childNodes].map(inlineNodeToNamumark).join("").trim() : "",
         accent: document.getElementById("navAccentColorInput")?.value || origNav.accent || "#00a495",
+        textColor: document.getElementById("navTextColorInput")?.value || origNav.textColor || "#ffffff",
+        logoUrl: pendingEditNavLogoUrl || "",
         isTeam: Boolean(origNav.isTeam),
         members: [...navbox.querySelectorAll(".edit-nav-member-text")].map((el) => el.textContent.trim()).filter(Boolean)
       };
@@ -1746,27 +2329,32 @@
       try { origInfo = JSON.parse(infobox.dataset.idolInfobox || "{}"); } catch (_) {}
       const rows = [...infobox.querySelectorAll(".infobox-table tbody tr")].map((tr) => {
         const th = tr.querySelector("th");
-        const td = tr.querySelector("td");
+        const td = [...tr.children].find((el) => el.tagName === "TD" && !el.classList.contains("infobox-row-drag") && !el.classList.contains("infobox-row-actions"));
         if (!th || !td) return null;
-        const label = th.textContent.trim();
-        const value = [...td.childNodes].map(inlineNodeToNamumark).join("").replace(/\u00a0/g, " ").trim();
+        const label = wrapColorNamumark([...th.childNodes].map(inlineNodeToNamumark).join("").trim(), th);
+        const value = wrapColorNamumark([...td.childNodes].map(inlineNodeToNamumark).join("").replace(/\u00a0/g, " ").trim(), td);
         return label ? { label, value } : null;
       }).filter(Boolean);
 
       syncPhotoMetaFromDom(infobox);
-      const headerName = infobox.querySelector(".infobox-idol-name")?.textContent.trim() || newTitle;
+      const boxNameEl = infobox.querySelector(".infobox-idol-name");
+      const boxSubEl = infobox.querySelector(".infobox-idol-sub");
+      const headerNamePlain = boxNameEl?.textContent.trim() || newTitle;
+      const headerNameMarkup = boxNameEl ? wrapColorNamumark([...boxNameEl.childNodes].map(inlineNodeToNamumark).join("").trim(), boxNameEl) : newTitle;
       const meta = pendingEditPhotoMeta || {};
       const finalGroupLabel = (meta.groupLabel !== undefined && meta.groupLabel !== "")
         ? meta.groupLabel
         : (origInfo.groupLabel || (meta.isTeam ? "걸그룹" : "K-POP"));
-      const finalPhotoTitle = meta.photoTitle && meta.photoTitle !== headerName ? meta.photoTitle : "";
+      const finalPhotoTitle = meta.photoTitle && meta.photoTitle !== headerNamePlain ? meta.photoTitle : "";
       const infoData = {
-        name: headerName,
+        name: headerNameMarkup || newTitle,
         ...(finalPhotoTitle ? { photoTitle: finalPhotoTitle } : {}),
-        subName: infobox.querySelector(".infobox-idol-sub")?.textContent.trim() || origInfo.subName || "",
+        subName: boxSubEl ? wrapColorNamumark([...boxSubEl.childNodes].map(inlineNodeToNamumark).join("").trim(), boxSubEl) : (origInfo.subName || ""),
         engName: meta.engName !== undefined ? meta.engName : (origInfo.engName || newTitle.toUpperCase()),
         groupLabel: finalGroupLabel,
         accent: document.getElementById("infoboxAccentColorInput")?.value || origInfo.accent || "#00a495",
+        textColor: document.getElementById("infoboxTextColorInput")?.value || origInfo.textColor || "#ffffff",
+        logoUrl: pendingEditInfoboxLogoUrl || "",
         isTeam: meta.isTeam !== undefined ? Boolean(meta.isTeam) : Boolean(origInfo.isTeam),
         imageUrl: pendingEditImageUrl || "",
         ...(pendingEditImageUrl ? { imagePosition: meta.imagePosition || "center" } : {}),
@@ -1792,7 +2380,8 @@
         for (const sec of secs) {
           const lvl = Number(sec.dataset.secLevel || 2);
           const eq = "=".repeat(Math.max(2, Math.min(6, lvl)));
-          const hTxt = (sec.querySelector(".wiki-sec-title-text")?.textContent || "제목").trim();
+          const hEl = sec.querySelector(".wiki-sec-title-text");
+          const hTxt = hEl ? (wrapColorNamumark([...hEl.childNodes].map(inlineNodeToNamumark).join("").trim(), hEl) || "제목") : "제목";
           const bEl = sec.querySelector(".wiki-sec-body");
           const bTxt = bEl ? blockContainerToNamumark(bEl).trim() : "";
           chunks.push(`${eq} ${hTxt} ${eq}\n${bTxt}`);
@@ -1821,6 +2410,7 @@
         targetDoc = {
           ...doc,
           title: newTitle,
+          titleColor: docTitleColor,
           updatedAt: ts,
           revisions: [
             ...doc.revisions,
@@ -1839,6 +2429,7 @@
       } else if (!state.docs[newTitle]) {
         targetDoc = {
           title: newTitle,
+          titleColor: docTitleColor,
           acl: "all",
           stars: 0,
           starredByUser: false,
@@ -1859,6 +2450,7 @@
         const nextLen = byteLen(nextContent);
         targetDoc = {
           ...state.docs[newTitle],
+          titleColor: docTitleColor,
           updatedAt: ts,
           revisions: [
             ...state.docs[newTitle].revisions,
@@ -2773,6 +3365,17 @@
     return renderDocView(title, query);
   }
 
+  document.addEventListener("selectionchange", () => {
+    if (!isPageEditMode) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const anchor = sel.anchorNode;
+    const el = anchor ? (anchor.nodeType === 1 ? anchor : anchor.parentElement) : null;
+    if (el && el.closest('[contenteditable="true"]')) {
+      lastEditableRange = sel.getRangeAt(0).cloneRange();
+    }
+  });
+
   document.addEventListener("mouseover", (e) => {
     if (isPageEditMode) return;
     const fnRef = e.target.closest(".footnote-ref");
@@ -3056,6 +3659,8 @@
       state.trendingTitle = m.trendingTitle || "실시간 검색어";
       state.recentTitle = m.recentTitle || "최근 변경";
       state.customFooterHtml = m.customFooterHtml || "";
+      state.customTextColor = m.customTextColor || "";
+      state.customLinkColor = m.customLinkColor || "";
       const nextTrending = toArray(m.trending);
       if (nextTrending.length) state.trending = nextTrending;
       saveState();
@@ -3157,6 +3762,8 @@
           state.trendingTitle = metaVal.trendingTitle || "실시간 검색어";
           state.recentTitle = metaVal.recentTitle || "최근 변경";
           state.customFooterHtml = metaVal.customFooterHtml || "";
+          state.customTextColor = metaVal.customTextColor || "";
+          state.customLinkColor = metaVal.customLinkColor || "";
           const loadedTrending = toArray(metaVal.trending);
           if (loadedTrending.length) {
             state.trending = loadedTrending;

@@ -23,16 +23,22 @@
     return new TextEncoder().encode(str || "").length;
   }
 
+  function stripColorMarkup(text) {
+    return String(text || "")
+      .replace(/\{\{\{#[0-9a-fA-F]{3,8}\s+/g, "")
+      .replace(/\}\}\}/g, "");
+  }
+
   function svgIdolPortrait(info, opts = {}) {
     if (info.imageUrl) {
       const posMap = { top: "center top", center: "center center", bottom: "center bottom" };
       const objPos = posMap[info.imagePosition] || "center center";
-      return `<img class="infobox-photo-img" style="object-position:${objPos};" src="${escapeHtml(info.imageUrl)}" alt="${escapeHtml(info.photoTitle || info.name || "아이돌 프로필")}" />`;
+      return `<img class="infobox-photo-img" style="object-position:${objPos};" src="${escapeHtml(info.imageUrl)}" alt="${escapeHtml(stripColorMarkup(info.photoTitle || info.name || "아이돌 프로필"))}" />`;
     }
     const accent = info.accent || "#00a495";
-    const name = escapeHtml(info.photoTitle || info.name || "아이돌");
-    const eng = escapeHtml(info.engName !== undefined ? info.engName : "K-POP ARTIST");
-    const group = escapeHtml(info.groupLabel || "GIRL GROUP");
+    const name = escapeHtml(stripColorMarkup(info.photoTitle || info.name || "아이돌"));
+    const eng = escapeHtml(stripColorMarkup(info.engName !== undefined ? info.engName : "K-POP ARTIST"));
+    const group = escapeHtml(stripColorMarkup(info.groupLabel || "GIRL GROUP"));
     const hideText = Boolean(opts.hideText);
     const uid = "p_" + Math.random().toString(36).slice(2, 7);
 
@@ -88,8 +94,24 @@
     </svg>`;
   }
 
+  function applyColorMarkup(escapedText) {
+    let out = String(escapedText || "");
+    let guard = 0;
+    const hasColorRe = /\{\{\{#[0-9a-fA-F]{3,8}\s+(?:(?!\{\{\{#|\}\}\}).)+\}\}\}/;
+    const replaceRe = /\{\{\{(#[0-9a-fA-F]{3,8})\s+((?:(?!\{\{\{#|\}\}\}).)+)\}\}\}/g;
+    while (guard < 8 && hasColorRe.test(out)) {
+      guard++;
+      out = out.replace(replaceRe, (_, hex, inner) => `<span style="color:${hex};">${inner}</span>`);
+    }
+    return out;
+  }
+
   function formatCellMarkup(text, docsMap) {
     let out = escapeHtml(text || "");
+    out = out.replace(/&#39;&#39;&#39;((?:(?!&#39;&#39;&#39;).)+)&#39;&#39;&#39;/g, "<strong>$1</strong>");
+    out = out.replace(/&#39;&#39;((?:(?!&#39;&#39;).)+)&#39;&#39;/g, "<em>$1</em>");
+    out = out.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    out = out.replace(/__([^_]+)__/g, "<u>$1</u>");
     out = out.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => {
       const cleanTarget = target.trim();
       const cleanLabel = (label || cleanTarget).trim();
@@ -99,37 +121,26 @@
       const exists = docsMap ? Boolean(docsMap[cleanTarget]) : true;
       return `<a class="${exists ? "" : "wiki-missing"}" data-nav="${escapeHtml(cleanTarget)}">${cleanLabel}</a>`;
     });
+    out = applyColorMarkup(out);
     return out.replace(/\n/g, "<br>");
   }
 
   function renderIdolNav(payload, currentTitle, docsMap) {
     const accent = payload.accent || "#00a495";
+    const textColor = payload.textColor || "#ffffff";
+    const logoUrl = payload.logoUrl || "";
     const members = Array.isArray(payload.members) ? payload.members : [];
     const navId = "navbox_" + Math.random().toString(36).slice(2, 7);
     const jsonAttr = escapeHtml(JSON.stringify(payload));
-    const defaultQuickLinks = payload.isTeam
-      ? [
-          { label: "1. 개요", slug: "sec-개요" },
-          { label: "2. 멤버", slug: "sec-멤버" },
-          { label: "3. 활동", slug: "sec-활동" },
-          { label: "4. 음반", slug: "sec-음반" },
-          { label: "5. 특징 및 컨셉", slug: "sec-특징-및-컨셉" },
-          { label: "6. 여담", slug: "sec-여담" }
-        ]
-      : [
-          { label: "1. 개요", slug: "sec-개요" },
-          { label: "2. 생애", slug: "sec-생애" },
-          { label: "3. 포지션 및 실력", slug: "sec-포지션-및-실력" },
-          { label: "4. 활동", slug: "sec-활동" },
-          { label: "5. 여담", slug: "sec-여담" }
-        ];
-    const quickLinks = Array.isArray(payload.quickLinks) && payload.quickLinks.length ? payload.quickLinks : defaultQuickLinks;
 
     return `
-      <div class="idol-navbox" style="--nav-accent:${escapeHtml(accent)};" data-idol-nav="${jsonAttr}">
+      <div class="idol-navbox" style="--nav-accent:${escapeHtml(accent)};--nav-text:${escapeHtml(textColor)};" data-idol-nav="${jsonAttr}">
         <div class="idol-navbox-head">
-          <div class="idol-navbox-title">${escapeHtml(payload.title || "소속 그룹")}</div>
-          ${payload.subtitle ? `<div class="idol-navbox-subhead">${escapeHtml(payload.subtitle)}</div>` : ""}
+          <div class="idol-navbox-title-wrap">
+            ${logoUrl ? `<img class="team-logo-img nav-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(payload.title || "로고")}" />` : ""}
+            <div class="idol-navbox-title">${applyColorMarkup(escapeHtml(payload.title || "소속 그룹"))}</div>
+          </div>
+          ${payload.subtitle ? `<div class="idol-navbox-subhead">${applyColorMarkup(escapeHtml(payload.subtitle))}</div>` : ""}
         </div>
         <div class="idol-navbox-toggle" data-fold-target="${navId}">[ 멤버 둘러보기 펼치기 · 접기 ]</div>
         <div class="idol-navbox-body open" id="${navId}">
@@ -139,29 +150,31 @@
             return `${idx > 0 ? '<span style="color:var(--border-main);margin:0 2px;">·</span>' : ""}<a class="idol-member-pill ${isCur ? "is-current" : ""} ${!exists ? "wiki-missing" : ""}" data-nav="${escapeHtml(m)}">${escapeHtml(m)}</a>`;
           }).join("")}
         </div>
-        <div class="idol-navbox-links-bar">
-          ${quickLinks.map((q) => `<a href="#${escapeHtml(q.slug)}" data-scroll-to="${escapeHtml(q.slug)}">[ ${escapeHtml(q.label)} ]</a>`).join("")}
-        </div>
       </div>
     `;
   }
 
   function renderIdolInfobox(payload, docsMap) {
     const accent = payload.accent || "#00a495";
+    const textColor = payload.textColor || "#ffffff";
+    const logoUrl = payload.logoUrl || "";
     const rows = Array.isArray(payload.rows) ? payload.rows : [];
     const jsonAttr = escapeHtml(JSON.stringify(payload));
     return `
-      <aside class="infobox idol-infobox" style="--box-accent:${escapeHtml(accent)};" data-idol-infobox="${jsonAttr}">
+      <aside class="infobox idol-infobox" style="--box-accent:${escapeHtml(accent)};--box-text:${escapeHtml(textColor)};" data-idol-infobox="${jsonAttr}">
         <div class="infobox-idol-header">
-          <div class="infobox-idol-name">${escapeHtml(payload.name || "")}</div>
-          <div class="infobox-idol-sub">${escapeHtml(payload.subName || "")}</div>
+          <div class="infobox-idol-name-wrap">
+            ${logoUrl ? `<img class="team-logo-img infobox-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(payload.name || "로고")}" />` : ""}
+            <div class="infobox-idol-name">${applyColorMarkup(escapeHtml(payload.name || ""))}</div>
+          </div>
+          <div class="infobox-idol-sub">${applyColorMarkup(escapeHtml(payload.subName || ""))}</div>
         </div>
         <div class="infobox-photo-wrap">${svgIdolPortrait(payload)}</div>
         <table class="infobox-table">
           <tbody>
             ${rows.map((r) => `
               <tr>
-                <th>${escapeHtml(r.label)}</th>
+                <th>${applyColorMarkup(escapeHtml(r.label))}</th>
                 <td>${formatCellMarkup(r.value, docsMap)}</td>
               </tr>
             `).join("")}
@@ -192,15 +205,21 @@
       : `
       <div class="idol-dir-grid">
         ${list.map(({ title, info }) => {
-          const subRow = (info.rows || []).find((r) => r.label === "소속사" || r.label === "소속 그룹");
-          const debutRow = (info.rows || []).find((r) => r.label === "데뷔" || r.label === "데뷔일");
+          const subRow = (info.rows || []).find((r) => {
+            const lbl = stripColorMarkup(r.label);
+            return lbl === "소속사" || lbl === "소속 그룹";
+          });
+          const debutRow = (info.rows || []).find((r) => {
+            const lbl = stripColorMarkup(r.label);
+            return lbl === "데뷔" || lbl === "데뷔일";
+          });
           return `
             <div class="idol-dir-card" data-nav="${escapeHtml(title)}">
               <div style="height:145px;overflow:hidden;">${svgIdolPortrait(info)}</div>
               <div class="idol-dir-card-meta">
                 <div class="idol-dir-card-name">${escapeHtml(title)}</div>
-                <div style="color:var(--text-muted);font-size:12px;margin-top:2px;">${escapeHtml((subRow?.value || "").replace(/\[\[|\]\]/g, ""))}</div>
-                <div style="color:var(--text-muted);font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(debutRow?.value || "")}</div>
+                <div style="color:var(--text-muted);font-size:12px;margin-top:2px;">${escapeHtml(stripColorMarkup(subRow?.value || "").replace(/\[\[|\]\]/g, ""))}</div>
+                <div style="color:var(--text-muted);font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(stripColorMarkup(debutRow?.value || ""))}</div>
               </div>
             </div>
           `;
@@ -983,6 +1002,7 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
     nowStr,
     escapeHtml,
     byteLen,
+    applyColorMarkup,
     svgIdolPortrait,
     renderIdolNav,
     renderIdolInfobox,
