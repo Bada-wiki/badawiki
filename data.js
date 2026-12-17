@@ -1059,7 +1059,35 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       overview: `A 4-member multinational girl group under [[SM Entertainment]]. The name '''aespa''' combines "æ" (Avatar X Experience) and "aspect", meaning experiencing a new world by meeting another self.\n\n> "Be my æ! Hello, we are aespa!"`,
       membersTable: "",
       activities: `=== Pre-Debut ===\n* Revealed with a metaverse concept alongside SM Rookies alumna Ningning.\n\n=== Post-Debut ===\n* '''2020 ~ 2021''': Debuted with ''Black Mamba'', sparked a nationwide syndrome with ''Next Level'', and became million-sellers with ''Savage''.\n* '''2023 ~ Present''': Released ''Spicy'', ''Drama'', and their 1st full album ''Armageddon'' led by mega-hit ''Supernova''.`,
+      logoShowcase: {
+        accent: "#6c5ce7",
+        textColor: "#ffffff",
+        showTop: true,
+        showPast: true,
+        topItems: [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ],
+        pastTitle: "aespa past logos",
+        pastExpanded: false,
+        pastItems: [
+          { imageUrl: "", label: "Black Mamba (2020)" },
+          { imageUrl: "", label: "Savage (2021)" },
+          { imageUrl: "", label: "MY WORLD (2023)" },
+          { imageUrl: "", label: "Armageddon (2024)" }
+        ]
+      },
       discography: `|| '''Release Date''' || '''Type''' || '''Album''' || '''Title Track''' ||\n|| 2020.11.17 || Single || Black Mamba || Black Mamba ||\n|| 2021.05.17 || Single || Next Level || Next Level ||\n|| 2021.10.05 || 1st EP || Savage || Savage ||\n|| 2023.05.08 || 3rd EP || MY WORLD || Spicy ||\n|| 2024.05.27 || 1st Album || Armageddon || Supernova / Armageddon ||`,
+      trackCard: {
+        accent: "#6c5ce7",
+        textColor: "#ffffff",
+        youtubeUrl: "https://www.youtube.com/watch?v=phuiiNCxRMg",
+        title: "Supernova",
+        trackNo: "01",
+        duration: "2' 59\"",
+        description: "The pre-release lead track from aespa's 1st studio album 'Armageddon', featuring minimal track beats and metallic synth bass.",
+        lyrics: "Edit lyrics in inline Edit mode."
+      },
       concept: `* '''Metaverse & Metallic Sound''': Signature heavy synth bass, experimental arrangements, and crisp 4-part vocal harmonies.`,
       trivia: `* Fandom name '''MY''' means "the most precious friend" in KWANGYA where the avatars reside.`,
       extraNavLinks: ["SM Entertainment"]
@@ -1101,7 +1129,35 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       overview: `A 5-member multinational girl group under [[Source Music]]. The name '''LE SSERAFIM''' is an anagram of "I'M FEARLESS", symbolizing moving forward without being shaken by the world's gaze.`,
       membersTable: "",
       activities: `=== Pre-Debut ===\n* Launched as the first girl group produced jointly by HYBE and Source Music.\n\n=== Post-Debut ===\n* '''2022 ~ Present''': Released hit tracks including ''FEARLESS'', ''ANTIFRAGILE'', ''UNFORGIVEN'', ''Perfect Night'', ''EASY'', and ''CRAZY''.`,
+      logoShowcase: {
+        accent: "#343a40",
+        textColor: "#ffffff",
+        showTop: true,
+        showPast: true,
+        topItems: [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ],
+        pastTitle: "LE SSERAFIM past logos",
+        pastExpanded: false,
+        pastItems: [
+          { imageUrl: "", label: "FEARLESS (2022)" },
+          { imageUrl: "", label: "ANTIFRAGILE (2022)" },
+          { imageUrl: "", label: "UNFORGIVEN (2023)" },
+          { imageUrl: "", label: "EASY (2024)" }
+        ]
+      },
       discography: `|| '''Release Date''' || '''Type''' || '''Album''' || '''Title Track''' ||\n|| 2022.05.02 || 1st EP || FEARLESS || FEARLESS ||\n|| 2022.10.17 || 2nd EP || ANTIFRAGILE || ANTIFRAGILE ||\n|| 2023.05.01 || 1st Album || UNFORGIVEN || UNFORGIVEN ||\n|| 2024.02.19 || 3rd EP || EASY || EASY ||`,
+      trackCard: {
+        accent: "#343a40",
+        textColor: "#ffffff",
+        youtubeUrl: "https://www.youtube.com/watch?v=4vbDFu0PUew",
+        title: "FEARLESS",
+        trackNo: "02",
+        duration: "2' 48\"",
+        description: "The debut title track of LE SSERAFIM, built on a bold funk-based alternative pop groove.",
+        lyrics: "Edit lyrics in inline Edit mode."
+      },
       concept: `* '''Power Performance & Fearless Narrative''': High-intensity choreography paired with autobiographical storytelling.`,
       trivia: `* Fandom name '''FEARNOT''' represents blooming together with fans without fear.`,
       extraNavLinks: ["Source Music", "IZ*ONE"]

@@ -30,7 +30,8 @@ const BASE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate",
   "Pragma": "no-cache",
   "Expires": "0",
-  "X-Content-Type-Options": "nosniff"
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin"
 };
 
 const server = http.createServer((req, res) => {
@@ -79,6 +80,15 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream", ...BASE_HEADERS });
     res.end(req.method === "HEAD" ? undefined : data);
   });
+});
+
+server.on("error", (err) => {
+  if (err && err.code === "EADDRINUSE") {
+    console.error(`Port ${PORT} is already in use. Stop the existing server or set PORT=3001.`);
+    process.exit(1);
+  }
+  console.error("Server error:", err);
+  process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {

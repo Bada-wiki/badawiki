@@ -485,11 +485,15 @@
     let infoboxPayload = null;
     let navPayload = null;
     let hasMemberGrid = false;
+    let hasLogoShowcase = false;
+    let hasTrackCard = false;
 
     const blocks = [];
     let working = String(rawContent || "").replace(/\[\[(?:Category|분류):[^\]]+\]\]\n?/gi, "");
     const hasExplicitNoGrid = /<!--\s*no_member_grid\s*-->/i.test(working);
-    working = working.replace(/<!--\s*no_member_grid\s*-->\r?\n?/gi, "");
+    const hasExplicitNoLogo = /<!--\s*no_logo_showcase\s*-->/i.test(working);
+    const hasExplicitNoTrack = /<!--\s*no_track_card\s*-->/i.test(working);
+    working = working.replace(/<!--\s*(?:no_member_grid|no_logo_showcase|no_track_card)\s*-->\r?\n?/gi, "");
 
     working = working.replace(/^\[\^([^\]]+)\]:[ \t]*(.*)$/gm, (_, numKey, body) => {
       const key = String(numKey).trim();
@@ -509,9 +513,9 @@
           navPayload = JSON.parse(body);
         } catch (_) {}
       }
-      if (token === "member_grid") {
-        hasMemberGrid = true;
-      }
+      if (token === "member_grid") hasMemberGrid = true;
+      if (token === "logo_showcase") hasLogoShowcase = true;
+      if (token === "track_card") hasTrackCard = true;
       const idx = blocks.length;
       blocks.push({ type: "custom", token, arg: body });
       return `\n@@BLOCK_${idx}@@\n`;
@@ -591,6 +595,63 @@
         working = working.replace(/^(={2,6}\s*.+?\s*={2,6})[ \t]*(?:\r?\n|$)/m, `$1\n${blockToken}\n`);
       } else {
         working = `${blockToken}\n${working}`;
+      }
+    }
+
+    if (infoboxPayload && infoboxPayload.isTeam && !hasLogoShowcase && !hasExplicitNoLogo) {
+      const teamLabel = stripColorMarkup(infoboxPayload.name || currentTitle || "Group").trim();
+      const autoLogoPayload = {
+        accent: normalizeColorToHex(infoboxPayload.accent) || "#1d76bf",
+        textColor: normalizeColorToHex(infoboxPayload.textColor) || "#ffffff",
+        showTop: true,
+        showPast: true,
+        topItems: [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ],
+        pastTitle: `${teamLabel} past logos`,
+        pastExpanded: false,
+        pastItems: [
+          { imageUrl: "", label: "" },
+          { imageUrl: "", label: "" },
+          { imageUrl: "", label: "" },
+          { imageUrl: "", label: "" }
+        ]
+      };
+      const logoIdx = blocks.length;
+      blocks.push({ type: "custom", token: "logo_showcase", arg: JSON.stringify(autoLogoPayload) });
+      const logoToken = `@@BLOCK_${logoIdx}@@`;
+      const logoHeadingRe = /^(={2,6}\s*[^\n]*(?:logo|로고)[^\n]*={2,6})[ \t]*(?:\r?\n|$)/im;
+      const discoBeforeRe = /^(={2,6}\s*[^\n]*(?:discography|음반|concept|컨셉)[^\n]*={2,6})/im;
+      if (logoHeadingRe.test(working)) {
+        working = working.replace(logoHeadingRe, `$1\n${logoToken}\n`);
+      } else if (discoBeforeRe.test(working)) {
+        working = working.replace(discoBeforeRe, `== Logo ==\n${logoToken}\n\n$1`);
+      } else {
+        working = `${working.trimEnd()}\n\n== Logo ==\n${logoToken}\n`;
+      }
+    }
+
+    if (infoboxPayload && infoboxPayload.isTeam && !hasTrackCard && !hasExplicitNoTrack) {
+      const teamLabel = stripColorMarkup(infoboxPayload.name || currentTitle || "Group").trim();
+      const autoTrackPayload = {
+        accent: "#8ecae6",
+        textColor: "#ffffff",
+        youtubeUrl: "",
+        title: `${teamLabel} Featured Track`,
+        trackNo: "01",
+        duration: "2' 45\"",
+        description: "Click Edit at the top to attach a YouTube link (thumbnail loads automatically), edit track info, and write lyrics below.",
+        lyrics: ""
+      };
+      const trackIdx = blocks.length;
+      blocks.push({ type: "custom", token: "track_card", arg: JSON.stringify(autoTrackPayload) });
+      const trackToken = `@@BLOCK_${trackIdx}@@`;
+      const discoHeadingRe = /^(={2,6}\s*[^\n]*(?:discography|track|음반|대표곡)[^\n]*={2,6})[ \t]*(?:\r?\n|$)/im;
+      if (discoHeadingRe.test(working)) {
+        working = working.replace(discoHeadingRe, `$1\n${trackToken}\n`);
+      } else {
+        working = `${working.trimEnd()}\n\n== Featured Track ==\n${trackToken}\n`;
       }
     }
 
@@ -1224,7 +1285,11 @@
     renderSidebar();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const siteName = state.siteName || "Badawiki";
     document.title = siteName;
     main.innerHTML = `
@@ -1350,7 +1415,11 @@
     renderSidebar();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const doc = state.docs[title];
     const fromRedirect = query.get("from");
     const revParam = query.get("rev");
@@ -1481,7 +1550,11 @@
     if (sideRecEl) sideRecEl.setAttribute("contenteditable", "true");
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const doc = state.docs[title];
     const tplParam = query.get("template");
     const secParam = query.get("section");
@@ -1753,6 +1826,8 @@
         wrap.innerHTML = renderLogoShowcase(logoPayload, state.docs);
         const targetContainer = resolveInsertTargetContainer(/logo|로고|concept|symbol/i);
         if (targetContainer) {
+          const mainCard = document.getElementById("mainCard");
+          if (mainCard) mainCard.dataset.logoFrameDeleted = "";
           targetContainer.appendChild(wrap);
           const box = wrap.querySelector(".logo-showcase-box");
           if (box) activateLogoShowcaseEditor(box, main);
@@ -1780,6 +1855,8 @@
         wrap.innerHTML = renderTrackCard(trackPayload, state.docs);
         const targetContainer = resolveInsertTargetContainer(/discography|track|song|음반|music|activities/i);
         if (targetContainer) {
+          const mainCard = document.getElementById("mainCard");
+          if (mainCard) mainCard.dataset.trackCardDeleted = "";
           targetContainer.appendChild(wrap);
           const box = wrap.querySelector(".track-card-box");
           if (box) activateTrackCardEditor(box, main);
@@ -3180,6 +3257,8 @@
         logoBox.style.setProperty("--logo-text", e.target.value);
       };
       logoBox.querySelector(".logo-delete-frame-btn").onclick = () => {
+        const mainCard = document.getElementById("mainCard");
+        if (mainCard) mainCard.dataset.logoFrameDeleted = "1";
         (customWrap || logoBox).remove();
       };
 
@@ -3377,6 +3456,8 @@
         trackBox.style.setProperty("--track-text", e.target.value);
       };
       trackBox.querySelector(".track-delete-frame-btn").onclick = () => {
+        const mainCard = document.getElementById("mainCard");
+        if (mainCard) mainCard.dataset.trackCardDeleted = "1";
         (customWrap || trackBox).remove();
       };
     }
@@ -3758,6 +3839,12 @@
     if (mainCardEl && mainCardEl.dataset.mgridDeleted === "1" && !document.querySelector("#mainCard .member-grid-box")) {
       chunks.push("<!-- no_member_grid -->");
     }
+    if (mainCardEl && mainCardEl.dataset.logoFrameDeleted === "1" && !document.querySelector("#mainCard .logo-showcase-box")) {
+      chunks.push("<!-- no_logo_showcase -->");
+    }
+    if (mainCardEl && mainCardEl.dataset.trackCardDeleted === "1" && !document.querySelector("#mainCard .track-card-box")) {
+      chunks.push("<!-- no_track_card -->");
+    }
 
     const nextContent = chunks.join("\n\n");
     const summary = (document.getElementById("fullEditSummaryInput")?.value || "").trim() || (doc ? "Inline full-page edit" : "Created new page");
@@ -3866,7 +3953,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const doc = state.docs[title];
     const secParam = query.get("section");
     const initialContent = doc ? getLatestRev(doc).content : createIdolTeamTemplate(title);
@@ -4026,7 +4117,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const doc = state.docs[title];
     document.title = `${title} (History) - ${state.siteName || "Badawiki"}`;
     if (!doc) {
@@ -4162,7 +4257,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const doc = state.docs[title];
     if (!doc) return renderDocView(title, new URLSearchParams());
     const oldNum = Number(query.get("old") || 1);
@@ -4215,7 +4314,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const doc = state.docs[title] || null;
     const threads = state.discussions[title] || [];
     document.title = `${title} (Discuss) - ${state.siteName || "Badawiki"}`;
@@ -4349,7 +4452,11 @@
 
     const q = (query.get("q") || "").trim();
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     document.title = `Search: ${q} - ${state.siteName || "Badawiki"}`;
     const matches = [];
     for (const [title, doc] of Object.entries(state.docs)) {
@@ -4387,7 +4494,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     document.title = `Recent Changes - ${state.siteName || "Badawiki"}`;
     const filter = query.get("type") || "all";
     const all = [];
@@ -4427,7 +4538,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     document.title = `Recent Discussions - ${state.siteName || "Badawiki"}`;
     const filter = query.get("status") || "all";
     const rows = [];
@@ -4465,7 +4580,11 @@
     cleanupChromeEditable();
 
     const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
     const titles = Object.keys(state.docs);
 
     if (kind === "backlinks") {
@@ -4724,7 +4843,11 @@
 
     if (isInitialLoading) {
       const main = document.getElementById("mainCard");
-    if (main) main.dataset.mgridDeleted = "";
+    if (main) {
+      main.dataset.mgridDeleted = "";
+      main.dataset.logoFrameDeleted = "";
+      main.dataset.trackCardDeleted = "";
+    }
       if (main) {
         main.innerHTML = `<div class="loading-state-box">Loading wiki pages from Firebase Realtime Database...</div>`;
       }
