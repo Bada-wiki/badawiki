@@ -2060,6 +2060,357 @@ html[data-theme="black"] .sidebar-edit-hint {
   padding: 1px 4px;
 }
 
+/* Logo Showcase & Past Logos Frame */
+.logo-showcase-box {
+  margin: 14px auto 18px;
+  max-width: 780px;
+}
+.logo-showcase-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.logo-top-box {
+  border: 1.5px solid var(--logo-accent, #1d76bf);
+  background: var(--bg-card);
+  overflow: hidden;
+  border-radius: 2px;
+}
+.logo-top-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.logo-top-cell {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+  position: relative;
+}
+.logo-top-cell:last-child {
+  border-right: 0;
+}
+.logo-media-wrap {
+  position: relative;
+  min-height: 130px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: hidden;
+}
+body.is-page-editing .logo-media-wrap {
+  cursor: pointer;
+}
+.logo-media-wrap.is-dragover {
+  outline: 2px dashed var(--brand);
+  outline-offset: -3px;
+}
+.logo-media-img {
+  max-width: 100%;
+  max-height: 130px;
+  object-fit: contain;
+  display: block;
+}
+.logo-media-placeholder {
+  color: #888;
+  font-size: 12.5px;
+  text-align: center;
+  padding: 16px 8px;
+}
+.logo-top-caption {
+  background: var(--logo-accent, #1d76bf);
+  color: var(--logo-text, #ffffff);
+  text-align: center;
+  padding: 6px 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.past-logos-box {
+  margin-top: 10px;
+  border: 1.5px solid var(--logo-accent, #1d76bf);
+  background: var(--bg-card);
+  overflow: hidden;
+  border-radius: 2px;
+}
+.past-logos-head {
+  background: var(--logo-accent, #1d76bf);
+  color: var(--logo-text, #ffffff);
+  text-align: center;
+  padding: 7px 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.past-logos-head-title {
+  display: inline-block;
+  min-width: 80px;
+}
+.past-logos-toggle {
+  text-align: center;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  background: var(--bg-card);
+  cursor: pointer;
+  user-select: none;
+}
+.past-logos-toggle:hover {
+  background: var(--bg-subtle);
+}
+.past-logos-body {
+  display: none;
+  border-top: 1px solid var(--border-light);
+}
+.past-logos-body.open {
+  display: block;
+}
+.past-logos-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(90px, 1fr));
+}
+.past-logo-cell {
+  border-right: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--border-light);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.past-logo-cell .logo-media-wrap {
+  min-height: 88px;
+  padding: 10px;
+}
+.past-logo-cell .logo-media-img {
+  max-height: 82px;
+}
+.past-logo-label {
+  padding: 3px 6px;
+  font-size: 11.5px;
+  text-align: center;
+  color: #555;
+  border-top: 1px dashed #e2e2e2;
+  background: #fafafa;
+}
+.logo-cell-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 6px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-light);
+  font-size: 11px;
+}
+.logo-media-btns {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  display: flex;
+  gap: 4px;
+  z-index: 4;
+}
+
+/* YouTube Track / MV Card & Lyrics Frame */
+.track-card-box {
+  max-width: 560px;
+  margin: 16px auto;
+  border: 1px solid var(--border-main);
+  background: var(--bg-card);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.track-card-edit-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-main);
+  font-size: 12px;
+}
+.track-card-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.track-card-video-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #141a1e;
+  overflow: hidden;
+}
+.track-card-video-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.track-card-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.track-card-video-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.05) 35%, rgba(0, 0, 0, 0.35) 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+}
+.track-card-video-top {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.track-card-play-btn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 64px;
+  height: 44px;
+  background: rgba(230, 0, 18, 0.92);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.track-card-video-stage:hover .track-card-play-btn {
+  background: #ff0000;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+.track-card-yt-badge {
+  align-self: flex-end;
+  background: rgba(15, 15, 15, 0.78);
+  color: #ffffff;
+  padding: 5px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.track-card-yt-badge:hover {
+  background: rgba(0, 0, 0, 0.92);
+  text-decoration: none;
+}
+.track-card-video-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #b0bec5;
+  font-size: 13px;
+  padding: 16px;
+  text-align: center;
+}
+.track-card-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.track-card-info {
+  background: var(--track-accent, #8ecae6);
+  color: var(--track-text, #ffffff);
+  padding: 14px 16px 16px;
+}
+.track-card-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.track-card-title {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.track-card-no {
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.95;
+}
+.track-card-duration {
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 2px;
+  opacity: 0.95;
+}
+.track-card-desc {
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.65;
+}
+.track-card-info a {
+  color: inherit;
+  text-decoration: underline;
+}
+.track-card-lyrics-box {
+  border-top: 1px solid var(--border-main);
+  background: var(--bg-card);
+}
+.track-card-lyrics-toggle {
+  text-align: center;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+.track-card-lyrics-toggle:hover {
+  background: var(--bg-subtle);
+}
+.track-card-lyrics-body {
+  display: none;
+  padding: 12px 18px 20px;
+  text-align: center;
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px solid var(--border-light);
+}
+.track-card-lyrics-body.open {
+  display: block;
+}
+[contenteditable="true"][data-placeholder]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  opacity: 0.78;
+  pointer-events: none;
+}
+.track-card-info [contenteditable="true"][data-placeholder]:empty::before {
+  color: inherit;
+  opacity: 0.75;
+}
+
 /* Responsive */
 @media (max-width: 1024px) {
   .page-container {
@@ -2087,6 +2438,7 @@ html[data-theme="black"] .sidebar-edit-hint {
   .search-box-wrap { width: 165px; max-width: 44vw; }
   .main-card { padding: 16px 14px; }
   .media-grid-2, .diff-split { grid-template-columns: 1fr; }
+  .past-logos-grid { grid-template-columns: repeat(2, minmax(90px, 1fr)); }
   .doc-title-row {
   display: flex;
   align-items: center;

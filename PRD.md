@@ -41,6 +41,8 @@
 - **Idol Navbox (`{{{#!idol_nav ...}}}`):** Group title/subtitle, optional logo, customizable background/text colors, `[ Expand · Collapse Members ]`, member pills
 - **Top Split Layout:** Left hierarchical `Table of Contents` + right **Idol Infobox (`{{{#!idol_infobox ...}}}`)** (team logo, accent/text color, photo banner or SVG silhouette, profile rows)
 - **Member Intro Card Grid (`{{{#!member_grid ...}}}`):** Multi-column card grid inside the Members section (accent group header bar, portrait photo per member, accent name bar, birthdate/age row, crisp inline SVG nationality flags such as `KR | US`, `AU`)
+- **Logo Showcase Frame (`{{{#!logo_showcase ...}}}`):** Editable 2-row logo showcase frame featuring a top multi-column logo/symbol strip with colored captions and a collapsible past-logos archive grid (`[ Expand/Collapse ]`)
+- **YouTube Track / MV & Lyrics Frame (`{{{#!track_card ...}}}`):** Interactive track showcase card with live YouTube link attachment (auto-generates video thumbnail, watch overlay, and click-to-play iframe embed), customizable accent card header (track title, track number, duration, description), and expandable collapsible `[ View lyrics ]` box supporting multi-line and colored member parts
 - **Footnotes & License Footer:** Bottom reference list (`[^1]: ...`) with jump links back up to superscripts (`[1]`, `[2]`, ...), excluded from the Table of Contents
 
 ---
@@ -62,6 +64,7 @@
   - Hovering any superscript `[n]` displays `#footnotePopover` with formatted links; clicking `[n]` scrolls smoothly to the footnote at the bottom of the page; clicking `[n]` in the bottom list jumps back to the reference
   - Footnotes are rendered at the very bottom above the license footer and are excluded from the Table of Contents
 - **Member Intro Card Grid (`{{{#!member_grid ...}}}`):** Editable multi-column member showcase cards with portrait photos, names, birthdates/ages, and nationality flag badges
+- **Logo Showcase & YouTube Track Frames (`{{{#!logo_showcase ...}}}`, `{{{#!track_card ...}}}`):** Inline-insertable and fully editable logo/symbol + collapsible past-logos gallery frames and YouTube track/lyrics cards (`+ Logo Frame`, `+ YouTube Track` in inline edit mode)
 
 ### F3. Full-Page Inline Edit Mode & Source Editor
 - **Inline Edit Mode (`?view=edit`):**

@@ -387,6 +387,157 @@
     `;
   }
 
+  function extractYouTubeId(rawUrl) {
+    const s = String(rawUrl || "").trim();
+    if (!s) return "";
+    if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+    try {
+      const normalized = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+      const u = new URL(normalized);
+      const host = u.hostname.replace(/^www\./i, "").toLowerCase();
+      if (host === "youtu.be") {
+        const seg = u.pathname.replace(/^\/+/, "").split("/")[0];
+        return /^[a-zA-Z0-9_-]{11}$/.test(seg) ? seg : "";
+      }
+      if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+        const vParam = u.searchParams.get("v");
+        if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+        const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([a-zA-Z0-9_-]{11})/);
+        if (m) return m[1];
+      }
+    } catch (_) {}
+    const fallback = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([a-zA-Z0-9_-]{11})/);
+    return fallback ? fallback[1] : "";
+  }
+
+  function renderLogoShowcase(payload, docsMap, fnCtx = null) {
+    const accent = payload.accent || "#1d76bf";
+    const textColor = payload.textColor || "#ffffff";
+    const showTop = payload.showTop !== false;
+    const showPast = payload.showPast !== false;
+    const topItems = Array.isArray(payload.topItems) && payload.topItems.length
+      ? payload.topItems
+      : [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ];
+    const pastItems = Array.isArray(payload.pastItems) ? payload.pastItems : [];
+    const pastTitle = payload.pastTitle || "past logos";
+    const pastExpanded = Boolean(payload.pastExpanded);
+    const pastId = "pastlogos_" + Math.random().toString(36).slice(2, 7);
+    const jsonAttr = escapeHtml(JSON.stringify(payload));
+
+    const topHtml = showTop ? `
+      <div class="logo-top-box">
+        <div class="logo-top-grid">
+          ${topItems.map((item) => `
+            <div class="logo-top-cell" data-logo-url="${escapeHtml(item.imageUrl || "")}">
+              <div class="logo-media-wrap">
+                ${item.imageUrl
+                  ? `<img class="logo-media-img" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(stripColorMarkup(item.caption || "Logo"))}" />`
+                  : `<div class="logo-media-placeholder">No Logo Image</div>`}
+              </div>
+              <div class="logo-top-caption">${formatCellMarkup(item.caption || "logo", docsMap, fnCtx)}</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    ` : "";
+
+    const pastHtml = showPast ? `
+      <div class="past-logos-box">
+        <div class="past-logos-head">
+          <span class="past-logos-head-title">${formatCellMarkup(pastTitle, docsMap, fnCtx)}</span>
+        </div>
+        <div class="past-logos-toggle" data-fold-target="${pastId}">[ Expand/Collapse ]</div>
+        <div class="past-logos-body${pastExpanded ? " open" : ""}" id="${pastId}">
+          <div class="past-logos-grid">
+            ${pastItems.map((item) => `
+              <div class="past-logo-cell" data-logo-url="${escapeHtml(item.imageUrl || "")}">
+                <div class="logo-media-wrap">
+                  ${item.imageUrl
+                    ? `<img class="logo-media-img" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(stripColorMarkup(item.label || "Past Logo"))}" />`
+                    : `<div class="logo-media-placeholder">No Image</div>`}
+                </div>
+                ${item.label ? `<div class="past-logo-label">${formatCellMarkup(item.label, docsMap, fnCtx)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    ` : "";
+
+    return `
+      <div class="logo-showcase-box" style="--logo-accent:${escapeHtml(accent)};--logo-text:${escapeHtml(textColor)};" data-logo-showcase="${jsonAttr}">
+        ${topHtml}
+        ${pastHtml}
+      </div>
+    `;
+  }
+
+  function renderTrackCardVideoHtml(youtubeUrl, title = "") {
+    const vid = extractYouTubeId(youtubeUrl);
+    if (!vid) {
+      return `
+        <div class="track-card-video-empty">
+          <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="5" width="20" height="14" rx="3"/><polygon points="10 9 16 12 10 15 10 9" fill="currentColor"/></svg>
+          <span>No YouTube link attached</span>
+        </div>
+      `;
+    }
+    const thumbUrl = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+    const watchUrl = `https://www.youtube.com/watch?v=${vid}`;
+    const cleanTitle = stripColorMarkup(title || "Watch Video").trim();
+    return `
+      <div class="track-card-video-stage" data-yt-id="${escapeHtml(vid)}" title="Click to play video">
+        <img class="track-card-thumb" src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(cleanTitle)}" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${escapeHtml(vid)}/mqdefault.jpg';" />
+        <div class="track-card-video-overlay">
+          <div class="track-card-video-top">${escapeHtml(cleanTitle)}</div>
+          <div class="track-card-play-btn" aria-label="Play YouTube video">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="#ffffff"><polygon points="8 5 19 12 8 19 8 5"/></svg>
+          </div>
+          <a class="track-card-yt-badge" href="${escapeHtml(watchUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#ff0000"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4L15.8 12l-6.2 3.6z"/></svg>
+            <span>Watch on YouTube</span>
+          </a>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTrackCard(payload, docsMap, fnCtx = null) {
+    const accent = payload.accent || "#8ecae6";
+    const textColor = payload.textColor || "#ffffff";
+    const youtubeUrl = payload.youtubeUrl || "";
+    const title = payload.title || "Track Title";
+    const trackNo = payload.trackNo !== undefined ? payload.trackNo : "01";
+    const duration = payload.duration !== undefined ? payload.duration : "2' 45\"";
+    const description = payload.description || "";
+    const lyrics = payload.lyrics || "";
+    const lyricsId = "lyrics_" + Math.random().toString(36).slice(2, 7);
+    const jsonAttr = escapeHtml(JSON.stringify(payload));
+
+    return `
+      <div class="track-card-box" style="--track-accent:${escapeHtml(accent)};--track-text:${escapeHtml(textColor)};" data-track-card="${jsonAttr}">
+        <div class="track-card-video-wrap" data-yt-url="${escapeHtml(youtubeUrl)}">
+          ${renderTrackCardVideoHtml(youtubeUrl, title)}
+        </div>
+        <div class="track-card-info">
+          <div class="track-card-title-row">
+            <span class="track-card-title">${formatCellMarkup(title, docsMap, fnCtx)}</span>
+            ${trackNo ? `<span class="track-card-no">${formatCellMarkup(trackNo, docsMap, fnCtx)}</span>` : ""}
+          </div>
+          ${duration ? `<div class="track-card-duration">${formatCellMarkup(duration, docsMap, fnCtx)}</div>` : ""}
+          ${description ? `<div class="track-card-desc">${formatCellMarkup(description, docsMap, fnCtx)}</div>` : ""}
+        </div>
+        <div class="track-card-lyrics-box">
+          <div class="track-card-lyrics-toggle" data-fold-target="${lyricsId}">[ View lyrics ]</div>
+          <div class="track-card-lyrics-body" id="${lyricsId}">${lyrics ? formatCellMarkup(lyrics, docsMap, fnCtx) : `<span style="color:var(--text-muted);">No lyrics entered yet.</span>`}</div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderCustomBlock(token, arg, context = {}) {
     const docsMap = context.docs || null;
     const currentTitle = context.title || "";
@@ -403,6 +554,20 @@
     if (token === "member_grid") {
       try {
         return renderMemberGrid(JSON.parse(arg || "{}"), docsMap, fnCtx);
+      } catch (_) {
+        return "";
+      }
+    }
+    if (token === "logo_showcase") {
+      try {
+        return renderLogoShowcase(JSON.parse(arg || "{}"), docsMap, fnCtx);
+      } catch (_) {
+        return "";
+      }
+    }
+    if (token === "track_card") {
+      try {
+        return renderTrackCard(JSON.parse(arg || "{}"), docsMap, fnCtx);
       } catch (_) {
         return "";
       }
@@ -1217,9 +1382,13 @@ Directory of '''Idol Groups''' and individual member pages on Badawiki. Click an
     applyColorMarkup,
     svgIdolPortrait,
     renderFlagIcons,
+    extractYouTubeId,
     renderIdolNav,
     renderIdolInfobox,
     renderMemberGrid,
+    renderLogoShowcase,
+    renderTrackCardVideoHtml,
+    renderTrackCard,
     renderCustomBlock,
     createIdolTeamTemplate,
     createIdolTemplate,

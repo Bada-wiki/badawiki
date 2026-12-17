@@ -11,8 +11,12 @@
     applyColorMarkup,
     svgIdolPortrait,
     renderFlagIcons,
+    extractYouTubeId,
     renderIdolInfobox,
     renderMemberGrid,
+    renderLogoShowcase,
+    renderTrackCardVideoHtml,
+    renderTrackCard,
     renderCustomBlock,
     createIdolTeamTemplate,
     createIdolTemplate,
@@ -493,7 +497,7 @@
       return "";
     });
 
-    working = working.replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid)\r?\n([\s\S]*?)\r?\n\}\}\}/g, (_, token, body) => {
+    working = working.replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid|logo_showcase|track_card)\r?\n([\s\S]*?)\r?\n\}\}\}/g, (_, token, body) => {
       if (token === "idol_infobox") {
         try {
           infoboxPayload = JSON.parse(body);
@@ -886,6 +890,31 @@
     return wrapColorNamumark(res, node);
   }
 
+  function editableRichTextToNamumark(el) {
+    if (!el) return "";
+    const parts = [];
+    for (const ch of el.childNodes) {
+      if (ch.nodeType === Node.TEXT_NODE) {
+        parts.push(ch.textContent.replace(/\u200B/g, ""));
+      } else if (ch.nodeType === Node.ELEMENT_NODE) {
+        const t = ch.tagName.toUpperCase();
+        if (t === "BR") {
+          parts.push("\n");
+        } else if (t === "DIV" || t === "P") {
+          const inner = wrapColorNamumark([...ch.childNodes].map(inlineNodeToNamumark).join("").replace(/\u00a0/g, " "), ch);
+          if (parts.length > 0 && !parts[parts.length - 1].endsWith("\n")) {
+            parts.push("\n" + inner);
+          } else {
+            parts.push(inner);
+          }
+        } else {
+          parts.push(inlineNodeToNamumark(ch));
+        }
+      }
+    }
+    return parts.join("").replace(/\u00a0/g, " ").trim();
+  }
+
   function blockContainerToNamumark(container) {
     const out = [];
     for (const node of container.childNodes) {
@@ -903,6 +932,8 @@
       if (node.classList.contains("custom-block-wrap")) {
         const tok = node.dataset.customToken;
         const mgrid = node.querySelector(".member-grid-box");
+        const logoBox = node.querySelector(".logo-showcase-box");
+        const trackBox = node.querySelector(".track-card-box");
         if (mgrid) {
           const headTitleEl = mgrid.querySelector(".member-grid-head-title") || mgrid.querySelector(".member-grid-head");
           const cards = [...mgrid.querySelectorAll(".member-grid-card")].map((card) => {
@@ -935,6 +966,55 @@
             members: cards
           };
           out.push(`{{{#!member_grid\n${JSON.stringify(gridPayload, null, 2)}\n}}}`);
+        } else if (logoBox) {
+          const topBox = logoBox.querySelector(".logo-top-box");
+          const pastBox = logoBox.querySelector(".past-logos-box");
+          const pastHeadTitleEl = logoBox.querySelector(".past-logos-head-title");
+          const topItems = [...logoBox.querySelectorAll(".logo-top-cell")].map((cell) => {
+            const imgEl = cell.querySelector(".logo-media-img");
+            const capEl = cell.querySelector(".logo-top-caption");
+            const photoUrl = imgEl ? imgEl.getAttribute("src") : (cell.dataset.logoUrl || "");
+            const cap = capEl ? editableRichTextToNamumark(capEl) : "logo";
+            return { imageUrl: photoUrl || "", caption: cap || "logo" };
+          });
+          const pastItems = [...logoBox.querySelectorAll(".past-logo-cell")].map((cell) => {
+            const imgEl = cell.querySelector(".logo-media-img");
+            const lblEl = cell.querySelector(".past-logo-label");
+            const photoUrl = imgEl ? imgEl.getAttribute("src") : (cell.dataset.logoUrl || "");
+            const lbl = lblEl ? editableRichTextToNamumark(lblEl) : "";
+            return { imageUrl: photoUrl || "", label: lbl };
+          });
+          const logoPayload = {
+            accent: logoBox.style.getPropertyValue("--logo-accent").trim() || "#1d76bf",
+            textColor: logoBox.style.getPropertyValue("--logo-text").trim() || "#ffffff",
+            showTop: Boolean(topBox),
+            showPast: Boolean(pastBox),
+            topItems,
+            pastTitle: pastHeadTitleEl ? (editableRichTextToNamumark(pastHeadTitleEl) || "past logos") : "past logos",
+            pastExpanded: Boolean(logoBox.dataset.pastExpanded === "1"),
+            pastItems
+          };
+          out.push(`{{{#!logo_showcase\n${JSON.stringify(logoPayload, null, 2)}\n}}}`);
+        } else if (trackBox) {
+          const ytInput = trackBox.querySelector(".track-card-yt-input");
+          const videoWrap = trackBox.querySelector(".track-card-video-wrap");
+          const titleEl = trackBox.querySelector(".track-card-title");
+          const noEl = trackBox.querySelector(".track-card-no");
+          const durEl = trackBox.querySelector(".track-card-duration");
+          const descEl = trackBox.querySelector(".track-card-desc");
+          const lyricsEl = trackBox.querySelector(".track-card-lyrics-body");
+          const ytUrl = ytInput ? ytInput.value.trim() : (videoWrap?.dataset.ytUrl || "");
+          const trackPayload = {
+            accent: trackBox.style.getPropertyValue("--track-accent").trim() || "#8ecae6",
+            textColor: trackBox.style.getPropertyValue("--track-text").trim() || "#ffffff",
+            youtubeUrl: ytUrl,
+            title: titleEl ? (editableRichTextToNamumark(titleEl) || "Track Title") : "Track Title",
+            trackNo: noEl ? editableRichTextToNamumark(noEl) : "",
+            duration: durEl ? editableRichTextToNamumark(durEl) : "",
+            description: descEl ? editableRichTextToNamumark(descEl) : "",
+            lyrics: lyricsEl ? editableRichTextToNamumark(lyricsEl) : ""
+          };
+          out.push(`{{{#!track_card\n${JSON.stringify(trackPayload, null, 2)}\n}}}`);
         } else if (tok && tok !== "idol_nav" && tok !== "idol_infobox") {
           out.push(`{{{#!${tok}}}}`);
         }
@@ -1481,6 +1561,8 @@
             <button type="button" class="btn-xs" id="addSectionBtn">+ Section</button>
             <button type="button" class="btn-xs" id="addFootnoteBtn">+ Footnote</button>
             <button type="button" class="btn-xs" id="addMemberGridBtn">+ Member Grid</button>
+            <button type="button" class="btn-xs" id="addLogoFrameBtn">+ Logo Frame</button>
+            <button type="button" class="btn-xs" id="addYouTubeTrackBtn">+ YouTube Track</button>
             ${!infoboxHtml ? `<button type="button" class="btn-xs" id="addInfoboxBtn">+ Idol Infobox</button>` : ""}
             <button type="button" class="btn-xs" id="newIdolPromptBtn">✨ New Idol Group</button>
             <button type="button" class="btn-xs" id="switchToSourceBtn">📝 Source Editor</button>
@@ -1527,6 +1609,7 @@
       <input type="file" id="infoboxPhotoFileInput" accept="image/*" style="display:none;" />
       <input type="file" id="teamLogoFileInput" accept="image/*" style="display:none;" />
       <input type="file" id="memberGridPhotoInput" accept="image/*" style="display:none;" />
+      <input type="file" id="logoShowcaseFileInput" accept="image/*" style="display:none;" />
     `;
 
     bindDocHeaderEvents(title, doc);
@@ -1616,6 +1699,92 @@
           const gridBox = wrap.querySelector(".member-grid-box");
           if (gridBox) activateMemberGridEditor(gridBox, main);
           wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      };
+    }
+
+    const resolveInsertTargetContainer = (preferredRe) => {
+      const bodyArea = document.getElementById("editableBodyArea");
+      if (!bodyArea) return null;
+      const sel = window.getSelection();
+      const anchor = sel && sel.rangeCount > 0 ? sel.anchorNode : null;
+      const activeEl = anchor ? (anchor.nodeType === 1 ? anchor : anchor.parentElement) : null;
+      const activeSecBody = activeEl ? activeEl.closest("#editableBodyArea .wiki-sec-body") : null;
+      if (activeSecBody) return activeSecBody;
+      if (lastEditableRange) {
+        const lNode = lastEditableRange.commonAncestorContainer;
+        const lEl = lNode.nodeType === 1 ? lNode : lNode.parentElement;
+        const lastSecBody = lEl ? lEl.closest("#editableBodyArea .wiki-sec-body") : null;
+        if (lastSecBody) return lastSecBody;
+      }
+      const sections = [...bodyArea.querySelectorAll(":scope > .wiki-section-block")];
+      if (preferredRe) {
+        const matched = sections.find((s) => preferredRe.test(s.querySelector(".wiki-sec-title-text")?.textContent || ""));
+        if (matched) return matched.querySelector(".wiki-sec-body");
+      }
+      return sections[0]?.querySelector(".wiki-sec-body") || bodyArea;
+    };
+
+    const addLogoBtn = document.getElementById("addLogoFrameBtn");
+    if (addLogoBtn) {
+      addLogoBtn.onclick = () => {
+        const defaultAccent = document.getElementById("infoboxAccentColorInput")?.value || "#1d76bf";
+        const logoPayload = {
+          accent: defaultAccent,
+          textColor: "#ffffff",
+          showTop: true,
+          showPast: true,
+          topItems: [
+            { imageUrl: "", caption: "logo" },
+            { imageUrl: "", caption: "symbol" }
+          ],
+          pastTitle: `${title} past logos`,
+          pastExpanded: false,
+          pastItems: [
+            { imageUrl: "", label: "" },
+            { imageUrl: "", label: "" },
+            { imageUrl: "", label: "" },
+            { imageUrl: "", label: "" }
+          ]
+        };
+        const wrap = document.createElement("div");
+        wrap.className = "custom-block-wrap";
+        wrap.dataset.customToken = "logo_showcase";
+        wrap.innerHTML = renderLogoShowcase(logoPayload, state.docs);
+        const targetContainer = resolveInsertTargetContainer(/logo|로고|concept|symbol/i);
+        if (targetContainer) {
+          targetContainer.appendChild(wrap);
+          const box = wrap.querySelector(".logo-showcase-box");
+          if (box) activateLogoShowcaseEditor(box, main);
+          wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      };
+    }
+
+    const addYtBtn = document.getElementById("addYouTubeTrackBtn");
+    if (addYtBtn) {
+      addYtBtn.onclick = () => {
+        const trackPayload = {
+          accent: "#8ecae6",
+          textColor: "#ffffff",
+          youtubeUrl: "",
+          title: "New Track",
+          trackNo: "01",
+          duration: "2' 45\"",
+          description: "Enter a description for this track or music video.",
+          lyrics: "Enter lyrics here..."
+        };
+        const wrap = document.createElement("div");
+        wrap.className = "custom-block-wrap";
+        wrap.dataset.customToken = "track_card";
+        wrap.innerHTML = renderTrackCard(trackPayload, state.docs);
+        const targetContainer = resolveInsertTargetContainer(/discography|track|song|음반|music|activities/i);
+        if (targetContainer) {
+          targetContainer.appendChild(wrap);
+          const box = wrap.querySelector(".track-card-box");
+          if (box) activateTrackCardEditor(box, main);
+          wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+          box?.querySelector(".track-card-yt-input")?.focus();
         }
       };
     }
@@ -2574,6 +2743,14 @@
       activateMemberGridEditor(gridBox, main);
     });
 
+    // Logo Showcase & Track Card frames editing
+    main.querySelectorAll(".logo-showcase-box").forEach((logoBox) => {
+      activateLogoShowcaseEditor(logoBox, main);
+    });
+    main.querySelectorAll(".track-card-box").forEach((trackBox) => {
+      activateTrackCardEditor(trackBox, main);
+    });
+
     // Sections & Body editing + TOC Sync
     main.querySelectorAll(".wiki-section-block").forEach((sec) => {
       const titleTxt = sec.querySelector(".wiki-sec-title-text");
@@ -2845,6 +3022,422 @@
         newCard.querySelector(".member-grid-name")?.focus();
       };
     }
+    if (main) bindFootnoteEditControls(main);
+  }
+
+  function setLogoCellImage(cell, url) {
+    if (!cell) return;
+    cell.dataset.logoUrl = url || "";
+    const wrap = cell.querySelector(".logo-media-wrap");
+    if (!wrap) return;
+    const isPast = cell.classList.contains("past-logo-cell");
+    const oldMedia = wrap.querySelector(".logo-media-img, .logo-media-placeholder");
+    const html = url
+      ? `<img class="logo-media-img" src="${escapeHtml(url)}" alt="Logo" />`
+      : `<div class="logo-media-placeholder">${isPast ? "No Image" : "No Logo Image"}</div>`;
+    if (oldMedia) oldMedia.outerHTML = html;
+    else wrap.insertAdjacentHTML("afterbegin", html);
+    const clrBtn = wrap.querySelector(".logo-media-clear-btn");
+    if (clrBtn) clrBtn.style.display = url ? "inline-block" : "none";
+  }
+
+  function activateLogoShowcaseCell(cell, isPast) {
+    if (!cell || cell.dataset.logoCellBound === "1") return;
+    cell.dataset.logoCellBound = "1";
+    cell.setAttribute("draggable", "true");
+
+    if (!cell.querySelector(".logo-cell-edit-bar")) {
+      cell.insertAdjacentHTML("afterbegin", `
+        <div class="logo-cell-edit-bar" contenteditable="false">
+          <span class="drag-handle" title="Drag to reorder">⋮⋮</span>
+          <button type="button" class="edit-chip-remove logo-cell-del-btn" title="Delete cell">×</button>
+        </div>
+      `);
+      cell.querySelector(".logo-cell-del-btn").onclick = () => cell.remove();
+    }
+
+    const mediaWrap = cell.querySelector(".logo-media-wrap");
+    if (mediaWrap && !mediaWrap.querySelector(".logo-media-btns")) {
+      const hasImg = Boolean(cell.dataset.logoUrl || mediaWrap.querySelector(".logo-media-img"));
+      mediaWrap.insertAdjacentHTML("beforeend", `
+        <div class="logo-media-btns" contenteditable="false">
+          <button type="button" class="btn-xs logo-media-upload-btn" title="Upload image">📷</button>
+          <button type="button" class="btn-xs logo-media-url-btn" title="Image URL">🔗</button>
+          <button type="button" class="btn-xs logo-media-clear-btn" title="Clear image" style="display:${hasImg ? "inline-block" : "none"};">×</button>
+        </div>
+      `);
+
+      const openUpload = () => {
+        const input = document.getElementById("logoShowcaseFileInput");
+        if (!input) return;
+        input.onchange = (e) => {
+          const file = e.target.files?.[0];
+          input.value = "";
+          if (!file || !file.type.startsWith("image/")) return;
+          readImageFileAsDataUrl(file, (dataUrl) => setLogoCellImage(cell, dataUrl));
+        };
+        input.click();
+      };
+
+      mediaWrap.onclick = (e) => {
+        if (e.target.closest("button")) return;
+        openUpload();
+      };
+      mediaWrap.ondragover = (e) => {
+        e.preventDefault();
+        mediaWrap.classList.add("is-dragover");
+      };
+      mediaWrap.ondragleave = () => mediaWrap.classList.remove("is-dragover");
+      mediaWrap.ondrop = (e) => {
+        e.preventDefault();
+        mediaWrap.classList.remove("is-dragover");
+        const file = e.dataTransfer?.files?.[0];
+        if (file && file.type.startsWith("image/")) {
+          readImageFileAsDataUrl(file, (dataUrl) => setLogoCellImage(cell, dataUrl));
+        }
+      };
+
+      mediaWrap.querySelector(".logo-media-upload-btn").onclick = (e) => {
+        e.stopPropagation();
+        openUpload();
+      };
+      mediaWrap.querySelector(".logo-media-url-btn").onclick = (e) => {
+        e.stopPropagation();
+        const cur = cell.dataset.logoUrl || "";
+        openModal("Logo Image URL", `
+          <p style="margin-top:0;">Enter the image URL for this logo slot.</p>
+          <input class="form-input" id="logoSlotUrlInput" type="url" value="${escapeHtml(/^https?:\/\//i.test(cur) ? cur : "")}" placeholder="https://example.com/logo.png" />
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+            <button type="button" class="btn-secondary" id="cancelLogoSlotUrlBtn">Cancel</button>
+            <button type="button" class="btn-primary" id="applyLogoSlotUrlBtn">Apply</button>
+          </div>
+        `);
+        document.getElementById("cancelLogoSlotUrlBtn").onclick = () => closeModal();
+        document.getElementById("applyLogoSlotUrlBtn").onclick = () => {
+          const val = document.getElementById("logoSlotUrlInput").value.trim();
+          closeModal();
+          setLogoCellImage(cell, val);
+        };
+      };
+      mediaWrap.querySelector(".logo-media-clear-btn").onclick = (e) => {
+        e.stopPropagation();
+        setLogoCellImage(cell, "");
+      };
+    }
+
+    if (!isPast) {
+      const capEl = cell.querySelector(".logo-top-caption");
+      if (capEl) capEl.setAttribute("contenteditable", "true");
+    } else {
+      let lblEl = cell.querySelector(".past-logo-label");
+      if (!lblEl) {
+        lblEl = document.createElement("div");
+        lblEl.className = "past-logo-label";
+        lblEl.textContent = "";
+        cell.appendChild(lblEl);
+      }
+      lblEl.setAttribute("contenteditable", "true");
+      lblEl.dataset.placeholder = "Caption (optional)";
+    }
+  }
+
+  function activateLogoShowcaseEditor(logoBox, main) {
+    if (!logoBox) return;
+    const customWrap = logoBox.closest(".custom-block-wrap");
+    if (customWrap) customWrap.setAttribute("contenteditable", "false");
+
+    let initPayload = {};
+    try { initPayload = JSON.parse(logoBox.dataset.logoShowcase || "{}"); } catch (_) {}
+    logoBox.dataset.pastExpanded = initPayload.pastExpanded ? "1" : "0";
+
+    const accentVal = normalizeColorToHex(logoBox.style.getPropertyValue("--logo-accent") || initPayload.accent || "#1d76bf") || "#1d76bf";
+    const textVal = normalizeColorToHex(logoBox.style.getPropertyValue("--logo-text") || initPayload.textColor || "#ffffff") || "#ffffff";
+
+    if (!logoBox.querySelector(".logo-showcase-toolbar")) {
+      logoBox.insertAdjacentHTML("afterbegin", `
+        <div class="logo-showcase-toolbar" contenteditable="false">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>Logo Frame</strong>
+            <span>Accent:</span>
+            <input type="color" class="logo-accent-input" value="${escapeHtml(accentVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+            <span>Text:</span>
+            <input type="color" class="logo-text-input" value="${escapeHtml(textVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+          </div>
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn-xs logo-add-top-btn">+ Top Logo</button>
+            <button type="button" class="btn-xs logo-add-past-btn">+ Past Logo</button>
+            <button type="button" class="btn-xs logo-toggle-top-btn">${logoBox.querySelector(".logo-top-box") ? "Hide Top" : "Show Top"}</button>
+            <button type="button" class="btn-xs logo-toggle-past-btn">${logoBox.querySelector(".past-logos-box") ? "Hide Past" : "Show Past"}</button>
+            <button type="button" class="btn-xs logo-delete-frame-btn" style="color:#d9534f;">Delete Frame</button>
+          </div>
+        </div>
+      `);
+
+      logoBox.querySelector(".logo-accent-input").oninput = (e) => {
+        logoBox.style.setProperty("--logo-accent", e.target.value);
+      };
+      logoBox.querySelector(".logo-text-input").oninput = (e) => {
+        logoBox.style.setProperty("--logo-text", e.target.value);
+      };
+      logoBox.querySelector(".logo-delete-frame-btn").onclick = () => {
+        (customWrap || logoBox).remove();
+      };
+
+      const ensureTopBox = () => {
+        let topBox = logoBox.querySelector(".logo-top-box");
+        if (!topBox) {
+          topBox = document.createElement("div");
+          topBox.className = "logo-top-box";
+          topBox.innerHTML = `<div class="logo-top-grid"></div>`;
+          const toolbar = logoBox.querySelector(".logo-showcase-toolbar");
+          toolbar.insertAdjacentElement("afterend", topBox);
+        }
+        return topBox;
+      };
+
+      const ensurePastBox = () => {
+        let pastBox = logoBox.querySelector(".past-logos-box");
+        if (!pastBox) {
+          const pastId = "pastlogos_" + Math.random().toString(36).slice(2, 7);
+          pastBox = document.createElement("div");
+          pastBox.className = "past-logos-box";
+          pastBox.innerHTML = `
+            <div class="past-logos-head"><span class="past-logos-head-title" contenteditable="true">past logos</span></div>
+            <div class="past-logos-toggle" data-fold-target="${pastId}">[ Expand/Collapse ]</div>
+            <div class="past-logos-body open" id="${pastId}"><div class="past-logos-grid"></div></div>
+          `;
+          logoBox.appendChild(pastBox);
+          bindPastHeaderTitle(pastBox);
+        }
+        return pastBox;
+      };
+
+      logoBox.querySelector(".logo-add-top-btn").onclick = () => {
+        const topBox = ensureTopBox();
+        const grid = topBox.querySelector(".logo-top-grid");
+        const cell = document.createElement("div");
+        cell.className = "logo-top-cell";
+        cell.dataset.logoUrl = "";
+        cell.innerHTML = `
+          <div class="logo-media-wrap"><div class="logo-media-placeholder">No Logo Image</div></div>
+          <div class="logo-top-caption">caption</div>
+        `;
+        grid.appendChild(cell);
+        activateLogoShowcaseCell(cell, false);
+        enableDragReorder(grid, ".logo-top-cell", null, true);
+        logoBox.querySelector(".logo-toggle-top-btn").textContent = "Hide Top";
+      };
+
+      logoBox.querySelector(".logo-add-past-btn").onclick = () => {
+        const pastBox = ensurePastBox();
+        const body = pastBox.querySelector(".past-logos-body");
+        if (body) body.classList.add("open");
+        const grid = pastBox.querySelector(".past-logos-grid");
+        const cell = document.createElement("div");
+        cell.className = "past-logo-cell";
+        cell.dataset.logoUrl = "";
+        cell.innerHTML = `
+          <div class="logo-media-wrap"><div class="logo-media-placeholder">No Image</div></div>
+          <div class="past-logo-label"></div>
+        `;
+        grid.appendChild(cell);
+        activateLogoShowcaseCell(cell, true);
+        enableDragReorder(grid, ".past-logo-cell", null, true);
+        logoBox.querySelector(".logo-toggle-past-btn").textContent = "Hide Past";
+      };
+
+      logoBox.querySelector(".logo-toggle-top-btn").onclick = (e) => {
+        const topBox = logoBox.querySelector(".logo-top-box");
+        if (topBox) {
+          topBox.remove();
+          e.target.textContent = "Show Top";
+        } else {
+          const tb = ensureTopBox();
+          const grid = tb.querySelector(".logo-top-grid");
+          if (!grid.children.length) {
+            logoBox.querySelector(".logo-add-top-btn").click();
+          }
+          e.target.textContent = "Hide Top";
+        }
+      };
+
+      logoBox.querySelector(".logo-toggle-past-btn").onclick = (e) => {
+        const pastBox = logoBox.querySelector(".past-logos-box");
+        if (pastBox) {
+          pastBox.remove();
+          e.target.textContent = "Show Past";
+        } else {
+          const pb = ensurePastBox();
+          const grid = pb.querySelector(".past-logos-grid");
+          if (!grid.children.length) {
+            logoBox.querySelector(".logo-add-past-btn").click();
+          }
+          e.target.textContent = "Hide Past";
+        }
+      };
+    }
+
+    const bindPastHeaderTitle = (pastBox) => {
+      const headTitle = pastBox.querySelector(".past-logos-head-title");
+      if (headTitle) headTitle.setAttribute("contenteditable", "true");
+    };
+
+    const topGrid = logoBox.querySelector(".logo-top-grid");
+    if (topGrid) {
+      topGrid.querySelectorAll(".logo-top-cell").forEach((c) => activateLogoShowcaseCell(c, false));
+      enableDragReorder(topGrid, ".logo-top-cell", null, true);
+    }
+
+    const pastBox = logoBox.querySelector(".past-logos-box");
+    if (pastBox) {
+      bindPastHeaderTitle(pastBox);
+      const pastBody = pastBox.querySelector(".past-logos-body");
+      if (pastBody) pastBody.classList.add("open");
+      const pastGrid = pastBox.querySelector(".past-logos-grid");
+      if (pastGrid) {
+        pastGrid.querySelectorAll(".past-logo-cell").forEach((c) => activateLogoShowcaseCell(c, true));
+        enableDragReorder(pastGrid, ".past-logo-cell", null, true);
+      }
+    }
+
+    if (main) bindFootnoteEditControls(main);
+  }
+
+  function activateTrackCardEditor(trackBox, main) {
+    if (!trackBox) return;
+    const customWrap = trackBox.closest(".custom-block-wrap");
+    if (customWrap) customWrap.setAttribute("contenteditable", "false");
+
+    let initPayload = {};
+    try { initPayload = JSON.parse(trackBox.dataset.trackCard || "{}"); } catch (_) {}
+
+    const videoWrap = trackBox.querySelector(".track-card-video-wrap");
+    const curYtUrl = (videoWrap && videoWrap.dataset.ytUrl) || initPayload.youtubeUrl || "";
+    const accentVal = normalizeColorToHex(trackBox.style.getPropertyValue("--track-accent") || initPayload.accent || "#8ecae6") || "#8ecae6";
+    const textVal = normalizeColorToHex(trackBox.style.getPropertyValue("--track-text") || initPayload.textColor || "#ffffff") || "#ffffff";
+
+    if (!trackBox.querySelector(".track-card-edit-toolbar")) {
+      trackBox.insertAdjacentHTML("afterbegin", `
+        <div class="track-card-edit-toolbar" contenteditable="false">
+          <div class="track-card-edit-row">
+            <span style="font-weight:700;">YouTube Link:</span>
+            <input type="url" class="form-input track-card-yt-input" value="${escapeHtml(curYtUrl)}" placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..." style="flex:1;min-width:180px;padding:4px 8px;font-size:12px;" />
+            <button type="button" class="btn-xs primary track-card-yt-apply">Apply</button>
+            <button type="button" class="btn-xs track-card-yt-clear">Clear</button>
+          </div>
+          <div class="track-card-edit-row">
+            <span>Background:</span>
+            <input type="color" class="track-accent-input" value="${escapeHtml(accentVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+            <span>Text:</span>
+            <input type="color" class="track-text-input" value="${escapeHtml(textVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+            <button type="button" class="btn-xs track-delete-frame-btn" style="margin-left:auto;color:#d9534f;">Delete Frame</button>
+          </div>
+        </div>
+      `);
+
+      const ytInput = trackBox.querySelector(".track-card-yt-input");
+      const refreshYtThumb = (rawUrl) => {
+        const cleanUrl = String(rawUrl || "").trim();
+        if (videoWrap) {
+          videoWrap.dataset.ytUrl = cleanUrl;
+          const titleTxt = trackBox.querySelector(".track-card-title")?.textContent.trim() || "Track";
+          videoWrap.innerHTML = renderTrackCardVideoHtml(cleanUrl, titleTxt);
+        }
+      };
+
+      trackBox.querySelector(".track-card-yt-apply").onclick = () => {
+        const val = ytInput.value.trim();
+        if (val && !extractYouTubeId(val)) {
+          showToast("Could not recognize YouTube video ID from this URL");
+          return;
+        }
+        refreshYtThumb(val);
+      };
+      ytInput.addEventListener("input", () => {
+        const val = ytInput.value.trim();
+        if (!val || extractYouTubeId(val)) {
+          refreshYtThumb(val);
+        }
+      });
+      ytInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          trackBox.querySelector(".track-card-yt-apply").click();
+        }
+      });
+      trackBox.querySelector(".track-card-yt-clear").onclick = () => {
+        ytInput.value = "";
+        refreshYtThumb("");
+      };
+
+      trackBox.querySelector(".track-accent-input").oninput = (e) => {
+        trackBox.style.setProperty("--track-accent", e.target.value);
+      };
+      trackBox.querySelector(".track-text-input").oninput = (e) => {
+        trackBox.style.setProperty("--track-text", e.target.value);
+      };
+      trackBox.querySelector(".track-delete-frame-btn").onclick = () => {
+        (customWrap || trackBox).remove();
+      };
+    }
+
+    const infoEl = trackBox.querySelector(".track-card-info");
+    if (infoEl) {
+      let titleRow = infoEl.querySelector(".track-card-title-row");
+      if (!titleRow) {
+        titleRow = document.createElement("div");
+        titleRow.className = "track-card-title-row";
+        infoEl.prepend(titleRow);
+      }
+      let titleEl = titleRow.querySelector(".track-card-title");
+      if (!titleEl) {
+        titleEl = document.createElement("span");
+        titleEl.className = "track-card-title";
+        titleEl.textContent = "Track Title";
+        titleRow.prepend(titleEl);
+      }
+      titleEl.setAttribute("contenteditable", "true");
+
+      let noEl = titleRow.querySelector(".track-card-no");
+      if (!noEl) {
+        noEl = document.createElement("span");
+        noEl.className = "track-card-no";
+        noEl.textContent = "01";
+        titleRow.appendChild(noEl);
+      }
+      noEl.setAttribute("contenteditable", "true");
+
+      let durEl = infoEl.querySelector(".track-card-duration");
+      if (!durEl) {
+        durEl = document.createElement("div");
+        durEl.className = "track-card-duration";
+        durEl.textContent = "";
+        titleRow.insertAdjacentElement("afterend", durEl);
+      }
+      durEl.setAttribute("contenteditable", "true");
+      durEl.dataset.placeholder = "Duration (e.g. 1' 49\")";
+
+      let descEl = infoEl.querySelector(".track-card-desc");
+      if (!descEl) {
+        descEl = document.createElement("div");
+        descEl.className = "track-card-desc";
+        descEl.textContent = "";
+        infoEl.appendChild(descEl);
+      }
+      descEl.setAttribute("contenteditable", "true");
+      descEl.dataset.placeholder = "Enter track description...";
+    }
+
+    const lyricsBody = trackBox.querySelector(".track-card-lyrics-body");
+    if (lyricsBody) {
+      lyricsBody.classList.add("open");
+      if (lyricsBody.textContent.trim() === "No lyrics entered yet." && lyricsBody.querySelector("span")) {
+        lyricsBody.innerHTML = "";
+      }
+      lyricsBody.setAttribute("contenteditable", "true");
+      lyricsBody.dataset.placeholder = "Write song lyrics here... (Tip: highlight lines and use Text Color above to color member parts)";
+    }
+
     if (main) bindFootnoteEditControls(main);
   }
 
@@ -3763,7 +4356,7 @@
       const text = getLatestRev(doc).content;
       if (title.toLowerCase().includes(q.toLowerCase()) || text.toLowerCase().includes(q.toLowerCase())) {
         const snippet = text
-          .replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid)\n[\s\S]*?\n\}\}\}/g, "")
+          .replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid|logo_showcase|track_card)\r?\n[\s\S]*?\r?\n\}\}\}/g, "")
           .replace(/\{\{\{#![^\}]+\}\}\}/g, "")
           .replace(/\[\[(?:Category|분류):[^\]]+\]\]/gi, "")
           .trim()
@@ -4253,6 +4846,15 @@
     if (foldTrig) {
       const target = document.getElementById(foldTrig.dataset.foldTarget);
       if (target) target.classList.toggle("open");
+      return;
+    }
+
+    const ytStage = e.target.closest(".track-card-video-stage");
+    if (ytStage && !isPageEditMode) {
+      const vid = ytStage.dataset.ytId;
+      if (vid && ytStage.parentElement) {
+        ytStage.parentElement.innerHTML = `<iframe class="track-card-iframe" src="https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      }
       return;
     }
 
