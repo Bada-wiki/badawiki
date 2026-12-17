@@ -2198,9 +2198,9 @@ body.is-page-editing .logo-media-wrap {
   padding: 3px 6px;
   font-size: 11.5px;
   text-align: center;
-  color: #555;
-  border-top: 1px dashed #e2e2e2;
-  background: #fafafa;
+  color: var(--text-muted);
+  border-top: 1px dashed var(--border-light);
+  background: var(--bg-subtle);
 }
 .logo-cell-edit-bar {
   display: flex;
@@ -2225,7 +2225,7 @@ body.is-page-editing .logo-media-wrap {
 .track-card-box {
   max-width: 560px;
   margin: 16px auto;
-  border: 1px solid var(--border-main);
+  border: 1.5px solid var(--track-accent, #8ecae6);
   background: var(--bg-card);
   border-radius: 3px;
   overflow: hidden;
@@ -2372,7 +2372,7 @@ body.is-page-editing .logo-media-wrap {
   text-decoration: underline;
 }
 .track-card-lyrics-box {
-  border-top: 1px solid var(--border-main);
+  border-top: 1px solid var(--track-accent, #8ecae6);
   background: var(--bg-card);
 }
 .track-card-lyrics-toggle {

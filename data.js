@@ -594,6 +594,8 @@
     membersTable,
     activities,
     discography,
+    logoShowcase,
+    trackCard,
     concept,
     trivia,
     extraNavLinks,
@@ -637,6 +639,14 @@ ${JSON.stringify({
 }, null, 2)}
 }}}`;
 
+    const logoSection = logoShowcase
+      ? `\n\n== Logo ==\n{{{#!logo_showcase\n${JSON.stringify(logoShowcase, null, 2)}\n}}}`
+      : "";
+
+    const trackSection = trackCard
+      ? `\n\n=== Featured Track ===\n{{{#!track_card\n${JSON.stringify(trackCard, null, 2)}\n}}}`
+      : "";
+
     const fnBlock = Array.isArray(footnotes) && footnotes.length
       ? "\n\n" + footnotes.map((f, i) => `[^${i + 1}]: ${f}`).join("\n")
       : "";
@@ -656,10 +666,10 @@ ${memberGridBlock}
 ${membersTable || ""}
 
 == Activities ==
-${activities}
+${activities}${logoSection}
 
 == Discography ==
-${discography}
+${discography}${trackSection}
 
 == Concept & Style ==
 ${concept}
@@ -790,7 +800,35 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       overview: `'''${teamName}''' is a [[South Korea]]n idol group.[^2]\n\n> Official Greeting: "Hello, we are ${teamName}!"`,
       membersTable: "",
       activities: `=== Pre-Debut ===\n* Describe pre-debut preparations and member reveals.\n\n=== Post-Debut ===\n* Describe debut releases and major performances.`,
+      logoShowcase: {
+        accent: "#1d76bf",
+        textColor: "#ffffff",
+        showTop: true,
+        showPast: true,
+        topItems: [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ],
+        pastTitle: `${teamName} past logos`,
+        pastExpanded: false,
+        pastItems: [
+          { imageUrl: "", label: "" },
+          { imageUrl: "", label: "" },
+          { imageUrl: "", label: "" },
+          { imageUrl: "", label: "" }
+        ]
+      },
       discography: `|| '''Release Date''' || '''Type''' || '''Album''' || '''Title Track''' ||\n|| 2026.00.00 || 1st Single || Debut Single || Title Track ||`,
+      trackCard: {
+        accent: "#8ecae6",
+        textColor: "#ffffff",
+        youtubeUrl: "",
+        title: `${teamName} Debut Track`,
+        trackNo: "01",
+        duration: "2' 45\"",
+        description: "Attach a YouTube link in Edit mode to show the video thumbnail automatically and edit the track description.",
+        lyrics: "Write song lyrics here..."
+      },
       concept: `* Describe the group's musical identity and performance concept.`,
       trivia: `* Click '''Edit''' at the top to customize the title, colors, logos, member cards, footnotes, and body content directly.`,
       extraNavLinks: [],
@@ -941,7 +979,35 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       overview: `A 6-member multinational girl group under [[Starship Entertainment]].[^2] The group name '''IVE''' stands for "I HAVE", expressing confidence in showing everything they have.\n\n> "DIVE into IVE! Hello, we are IVE!"`,
       membersTable: "",
       activities: `=== Pre-Debut ===\n* In November 2021, the official logo film and six members were revealed sequentially.\n\n=== Post-Debut ===\n* '''2021''': Debuted on December 1 with ''ELEVEN'', winning 13 music show trophies.\n* '''2022''': Achieved consecutive mega-hits with ''LOVE DIVE'' and ''After LIKE'', sweeping major year-end Grand Prizes.\n* '''2023 ~ Present''': Released full-length album ''I've IVE'' (''I AM'', ''Kitsch''), ''I'VE MINE'', and ''IVE SWITCH'' alongside their first world tour.`,
+      logoShowcase: {
+        accent: "#d94862",
+        textColor: "#ffffff",
+        showTop: true,
+        showPast: true,
+        topItems: [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ],
+        pastTitle: "IVE past logos",
+        pastExpanded: false,
+        pastItems: [
+          { imageUrl: "", label: "ELEVEN (2021)" },
+          { imageUrl: "", label: "LOVE DIVE (2022)" },
+          { imageUrl: "", label: "I've IVE (2023)" },
+          { imageUrl: "", label: "IVE SWITCH (2024)" }
+        ]
+      },
       discography: `|| '''Release Date''' || '''Type''' || '''Album''' || '''Title Track''' ||\n|| 2021.12.01 || 1st Single || ELEVEN || ELEVEN ||\n|| 2022.04.05 || 2nd Single || LOVE DIVE || LOVE DIVE ||\n|| 2022.08.22 || 3rd Single || After LIKE || After LIKE ||\n|| 2023.04.10 || 1st Album || I've IVE || I AM / Kitsch ||\n|| 2023.10.13 || 1st EP || I'VE MINE || Baddie / Either Way / Off The Record ||\n|| 2024.04.29 || 2nd EP || IVE SWITCH || HEYA / Accendio ||`,
+      trackCard: {
+        accent: "#d94862",
+        textColor: "#ffffff",
+        youtubeUrl: "https://www.youtube.com/watch?v=6ZUIwj3FgUY",
+        title: "I AM",
+        trackNo: "02",
+        duration: "3' 03\"",
+        description: "The title track of IVE's 1st studio album 'I've IVE', pairing soaring vocal harmonies with an empowering anthem.",
+        lyrics: "Edit lyrics in inline Edit mode."
+      },
       concept: `* '''Self-Confidence & Narcissism Narrative''': Consistently pairs polished pop production with themes of self-assurance and individuality.`,
       trivia: `* Achieved chart-topping success starting from their debut single ''ELEVEN''.\n* The fandom name '''DIVE''' comes from their signature greeting "DIVE into IVE".`,
       extraNavLinks: ["Starship Entertainment", "IZ*ONE"],
@@ -1076,7 +1142,35 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
       overview: `A 5-member girl group debuted under [[ADOR]]. Like a favorite pair of jeans worn every day, the name carries the dual meaning of becoming a timeless icon and "New Genes".`,
       membersTable: "",
       activities: `=== Pre-Debut ===\n* Surprise-released the music video for ''Attention'' on July 22, 2022 without prior teasers.\n\n=== Post-Debut ===\n* Delivered easy-listening hits including ''Attention'', ''Hype Boy'', ''Ditto'', ''OMG'', ''Super Shy'', and ''ETA''.`,
+      logoShowcase: {
+        accent: "#3b82f6",
+        textColor: "#ffffff",
+        showTop: true,
+        showPast: true,
+        topItems: [
+          { imageUrl: "", caption: "logo" },
+          { imageUrl: "", caption: "symbol" }
+        ],
+        pastTitle: "NewJeans past logos",
+        pastExpanded: false,
+        pastItems: [
+          { imageUrl: "", label: "2022" },
+          { imageUrl: "", label: "OMG (2023)" },
+          { imageUrl: "", label: "Get Up (2023)" },
+          { imageUrl: "", label: "Supernatural (2024)" }
+        ]
+      },
       discography: `|| '''Release Date''' || '''Type''' || '''Album''' || '''Title Track''' ||\n|| 2022.08.01 || 1st EP || New Jeans || Attention / Hype Boy / Cookie ||\n|| 2023.01.02 || 1st Single || OMG || OMG / Ditto ||\n|| 2023.07.21 || 2nd EP || Get Up || Super Shy / ETA / Cool With You ||`,
+      trackCard: {
+        accent: "#8ecae6",
+        textColor: "#ffffff",
+        youtubeUrl: "https://www.youtube.com/watch?v=kcelgrGY1h8",
+        title: "New Jeans",
+        trackNo: "01",
+        duration: "1' 49\"",
+        description: "A track weaving seamlessly between UK Garage and Jersey Club rhythms, highlighting trendy vocals and playful lyrics.",
+        lyrics: "ALL {{{#2b5ea8 Minji}}} {{{#d96b98 Hanni}}} {{{#c99700 Danielle}}} {{{#7cb342 Haerin}}} {{{#9575cd Hyein}}}\n\nLook it's a new me\nSwitched it up, who's this?\nLook at us NewJeans\nSo fresh, so clean"
+      },
       concept: `* '''Y2K Aesthetic & Easy Listening''': Natural R&B grooves and nostalgic visual direction.`,
       trivia: `* Fandom name '''Bunnies''' is represented by their iconic rabbit artwork.`,
       extraNavLinks: ["ADOR"]
