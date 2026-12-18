@@ -33,7 +33,8 @@ const BASE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS"
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Vary": "Origin"
 };
 
 const server = http.createServer((req, res) => {

@@ -1550,6 +1550,34 @@ html[data-theme="black"] .full-edit-badge {
   color: #fff;
 }
 .btn-xs.primary:hover { background: var(--brand-dark); }
+.btn-xs.danger,
+#deleteNavboxFrameBtn,
+#deleteInfoboxFrameBtn,
+.fold-delete-btn,
+.mgrid-delete-btn,
+.logo-cell-del-btn,
+.logo-delete-frame-btn,
+.past-logos-delete-btn,
+.track-delete-frame-btn {
+  background: var(--bg-card);
+  border-color: rgba(217, 83, 79, 0.45);
+  color: #d9534f;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+.btn-xs.danger:hover,
+#deleteNavboxFrameBtn:hover,
+#deleteInfoboxFrameBtn:hover,
+.fold-delete-btn:hover,
+.mgrid-delete-btn:hover,
+.logo-cell-del-btn:hover,
+.logo-delete-frame-btn:hover,
+.past-logos-delete-btn:hover,
+.track-delete-frame-btn:hover {
+  background: #d9534f;
+  border-color: #d9534f;
+  color: #fff;
+}
 
 body.is-page-editing [contenteditable="true"] {
   outline: 1.5px dashed rgba(0, 164, 149, 0.55);

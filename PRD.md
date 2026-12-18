@@ -72,6 +72,7 @@
 - **Cloudinary Original-Quality Image Hosting:**
   - All `📷` / file / drag-and-drop / paste image uploads (`uploadImageToCloudinary`) POST `FormData(file, upload_preset)` to the Cloudinary Unsigned Upload API (`https://api.cloudinary.com/v1_1/jjhablmd/image/upload`, preset `badawiki_upload`)
   - Shows `"Uploading..."` on active upload controls, stores only the returned `secure_url` in document JSON/markup, alerts on upload error, and restores button state in `finally`
+- **Whole-Frame Deletion (`Delete Frame`):** Every frame container (Idol Navbox, Idol Infobox, Member Intro Grid, Logo Frame, Symbol Frame, Past Logos Frame, YouTube Track Frame, Fold Block) exposes an explicit `Delete Frame` button in Inline Edit Mode (`<!-- no_member_grid -->`, `<!-- no_logo_showcase -->`, `<!-- no_track_card -->` prevent deleted auto-frames from reappearing on reload)
 - **Source Editor (`?view=source`):** Markup toolbar, live preview tab (including infobox, member grid, and footnotes), edit summary
 - **ACL Protection:** Restricts editing on protected pages (`Badawiki:Main`, `Badawiki:Policy`) unless ACL is unlocked via `⋮`
 

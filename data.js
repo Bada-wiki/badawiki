@@ -812,8 +812,8 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
         showTop: true,
         showPast: true,
         topItems: [
-          { imageUrl: "", caption: "logo" },
-          { imageUrl: "", caption: "symbol" }
+          { kind: "logo", imageUrl: "", caption: "logo" },
+          { kind: "symbol", imageUrl: "", caption: "symbol" }
         ],
         pastTitle: `${teamName} past logos`,
         pastExpanded: false,
@@ -991,8 +991,8 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
         showTop: true,
         showPast: true,
         topItems: [
-          { imageUrl: "", caption: "logo" },
-          { imageUrl: "", caption: "symbol" }
+          { kind: "logo", imageUrl: "", caption: "logo" },
+          { kind: "symbol", imageUrl: "", caption: "symbol" }
         ],
         pastTitle: "IVE past logos",
         pastExpanded: false,
@@ -1071,8 +1071,8 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
         showTop: true,
         showPast: true,
         topItems: [
-          { imageUrl: "", caption: "logo" },
-          { imageUrl: "", caption: "symbol" }
+          { kind: "logo", imageUrl: "", caption: "logo" },
+          { kind: "symbol", imageUrl: "", caption: "symbol" }
         ],
         pastTitle: "aespa past logos",
         pastExpanded: false,
@@ -1141,8 +1141,8 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
         showTop: true,
         showPast: true,
         topItems: [
-          { imageUrl: "", caption: "logo" },
-          { imageUrl: "", caption: "symbol" }
+          { kind: "logo", imageUrl: "", caption: "logo" },
+          { kind: "symbol", imageUrl: "", caption: "symbol" }
         ],
         pastTitle: "LE SSERAFIM past logos",
         pastExpanded: false,
@@ -1210,8 +1210,8 @@ ${members.filter((m) => m !== name).map((m) => `* [[${m}]]`).join("\n")}
         showTop: true,
         showPast: true,
         topItems: [
-          { imageUrl: "", caption: "logo" },
-          { imageUrl: "", caption: "symbol" }
+          { kind: "logo", imageUrl: "", caption: "logo" },
+          { kind: "symbol", imageUrl: "", caption: "symbol" }
         ],
         pastTitle: "NewJeans past logos",
         pastExpanded: false,
@@ -1479,7 +1479,7 @@ Directory of '''Idol Groups''' and individual member pages on Badawiki. Click an
       stars: 310,
       updatedAt: nowStr(-60)
     });
-    addDoc("Badawiki:Help", "[[Category:Badawiki/Help]]\n== Editing, Image Upload & Footnote Guide ==\n* The home page automatically loads the most recently modified page in '''Firebase Realtime Database'''.\n* Click '''Edit''' at the top to edit titles, text colors, logos, member grids, logo frames, YouTube tracks, TOC order, and footnotes directly.\n* Uploaded photos and logos are hosted automatically on '''Cloudinary''' (`secure_url`) at original quality so documents stay lightweight.\n* Type '''{text}[1]''' in edit mode to attach superscript footnote '''[1]''' and edit its explanation at the bottom of the page.", {
+    addDoc("Badawiki:Help", "[[Category:Badawiki/Help]]\n== Editing, Image Upload & Footnote Guide ==\n* The home page automatically loads the most recently modified page in '''Firebase Realtime Database'''.\n* Click '''Edit''' at the top to edit titles, text colors, logos, member grids, logo/symbol frames, YouTube tracks, TOC order, and footnotes directly.\n* Every frame (Navbox, Infobox, Member Grid, Logo Frame, Symbol Frame, Past Logos Frame, YouTube Track Frame, and Fold Box) has its own '''Delete Frame''' button in Edit mode.\n* Uploaded photos and logos are hosted automatically on '''Cloudinary''' (`secure_url`) at original quality so documents stay lightweight.\n* Type '''{text}[1]''' in edit mode to attach superscript footnote '''[1]''' and edit its explanation at the bottom of the page.", {
       stars: 420,
       updatedAt: nowStr(-65)
     });
