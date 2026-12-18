@@ -520,8 +520,19 @@
     const duration = payload.duration !== undefined ? payload.duration : "2' 45\"";
     const description = payload.description || "";
     const lyrics = payload.lyrics || "";
+    const showLyrics = payload.showLyrics !== false;
+    const lyricsTitle = payload.lyricsTitle || "[ View lyrics ]";
     const lyricsId = "lyrics_" + Math.random().toString(36).slice(2, 7);
     const jsonAttr = escapeHtml(JSON.stringify(payload));
+
+    const lyricsHtml = showLyrics
+      ? `
+        <div class="track-card-lyrics-box">
+          <div class="track-card-lyrics-toggle" data-fold-target="${lyricsId}">${formatCellMarkup(lyricsTitle, docsMap, fnCtx)}</div>
+          <div class="track-card-lyrics-body" id="${lyricsId}">${lyrics ? formatCellMarkup(lyrics, docsMap, fnCtx) : `<span style="color:var(--text-muted);">No lyrics entered yet.</span>`}</div>
+        </div>
+      `
+      : "";
 
     return `
       <div class="track-card-box" style="--track-accent:${escapeHtml(accent)};--track-text:${escapeHtml(textColor)};" data-track-card="${jsonAttr}">
@@ -536,10 +547,31 @@
           ${duration ? `<div class="track-card-duration">${formatCellMarkup(duration, docsMap, fnCtx)}</div>` : ""}
           ${description ? `<div class="track-card-desc">${formatCellMarkup(description, docsMap, fnCtx)}</div>` : ""}
         </div>
-        <div class="track-card-lyrics-box">
-          <div class="track-card-lyrics-toggle" data-fold-target="${lyricsId}">[ View lyrics ]</div>
-          <div class="track-card-lyrics-body" id="${lyricsId}">${lyrics ? formatCellMarkup(lyrics, docsMap, fnCtx) : `<span style="color:var(--text-muted);">No lyrics entered yet.</span>`}</div>
+        ${lyricsHtml}
+      </div>
+    `;
+  }
+
+  /** Renders an original-aspect-ratio image frame without cropping or distortion. */
+  function renderImageFrame(payload, docsMap, fnCtx = null) {
+    if (!payload || typeof payload !== "object") payload = {};
+    const imageUrl = payload.imageUrl || "";
+    const sizeMode = payload.sizeMode === "fit" ? "fit" : "original";
+    const showCaption = Boolean(payload.showCaption);
+    const caption = payload.caption !== undefined ? payload.caption : "Image Caption";
+    const accent = payload.accent || "#8ecae6";
+    const textColor = payload.textColor || "#ffffff";
+    const jsonAttr = escapeHtml(JSON.stringify(payload));
+    const mediaHtml = imageUrl
+      ? `<img class="image-frame-img" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(stripColorMarkup(caption || "Wiki image"))}" />`
+      : `<div class="image-frame-placeholder">No Image (Upload or paste URL)</div>`;
+
+    return `
+      <div class="image-frame-box ${sizeMode === "fit" ? "is-fit-width" : "is-original-size"}" style="--imgframe-accent:${escapeHtml(accent)};--imgframe-text:${escapeHtml(textColor)};" data-size-mode="${escapeHtml(sizeMode)}" data-image-frame="${jsonAttr}">
+        <div class="image-frame-media-wrap" data-img-url="${escapeHtml(imageUrl)}">
+          ${mediaHtml}
         </div>
+        ${showCaption ? `<div class="image-frame-caption">${formatCellMarkup(caption, docsMap, fnCtx)}</div>` : ""}
       </div>
     `;
   }
@@ -574,6 +606,13 @@
     if (token === "track_card") {
       try {
         return renderTrackCard(JSON.parse(arg || "{}"), docsMap, fnCtx);
+      } catch (_) {
+        return "";
+      }
+    }
+    if (token === "image_frame") {
+      try {
+        return renderImageFrame(JSON.parse(arg || "{}"), docsMap, fnCtx);
       } catch (_) {
         return "";
       }
@@ -1545,6 +1584,7 @@ Directory of '''Idol Groups''' and individual member pages on Badawiki. Click an
     renderLogoShowcase,
     renderTrackCardVideoHtml,
     renderTrackCard,
+    renderImageFrame,
     renderCustomBlock,
     createIdolTeamTemplate,
     createIdolTemplate,

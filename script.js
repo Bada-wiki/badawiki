@@ -17,6 +17,7 @@
     renderLogoShowcase,
     renderTrackCardVideoHtml,
     renderTrackCard,
+    renderImageFrame,
     renderCustomBlock,
     createIdolTeamTemplate,
     createIdolTemplate,
@@ -521,7 +522,7 @@
       return "";
     });
 
-    working = working.replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid|logo_showcase|track_card)\r?\n([\s\S]*?)\r?\n\}\}\}/g, (_, token, body) => {
+    working = working.replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid|logo_showcase|track_card|image_frame)\r?\n([\s\S]*?)\r?\n\}\}\}/g, (_, token, body) => {
       if (token === "idol_infobox") {
         try {
           infoboxPayload = JSON.parse(body);
@@ -1015,6 +1016,7 @@
         const mgrid = node.querySelector(".member-grid-box");
         const logoBox = node.querySelector(".logo-showcase-box");
         const trackBox = node.querySelector(".track-card-box");
+        const imageFrameBox = node.querySelector(".image-frame-box");
         if (mgrid) {
           const headTitleEl = mgrid.querySelector(".member-grid-head-title") || mgrid.querySelector(".member-grid-head");
           const cards = [...mgrid.querySelectorAll(".member-grid-card")].map((card) => {
@@ -1098,7 +1100,9 @@
           const noEl = trackBox.querySelector(".track-card-no");
           const durEl = trackBox.querySelector(".track-card-duration");
           const descEl = trackBox.querySelector(".track-card-desc");
-          const lyricsEl = trackBox.querySelector(".track-card-lyrics-body");
+          const lyricsBox = trackBox.querySelector(".track-card-lyrics-box");
+          const lyricsToggleEl = lyricsBox?.querySelector(".track-card-lyrics-toggle");
+          const lyricsEl = lyricsBox?.querySelector(".track-card-lyrics-body");
           const ytUrl = ytInput ? ytInput.value.trim() : (videoWrap?.dataset.ytUrl || "");
           const trackPayload = {
             accent: trackBox.style.getPropertyValue("--track-accent").trim() || "#8ecae6",
@@ -1108,9 +1112,25 @@
             trackNo: noEl ? editableRichTextToNamumark(noEl) : "",
             duration: durEl ? editableRichTextToNamumark(durEl) : "",
             description: descEl ? editableRichTextToNamumark(descEl) : "",
+            showLyrics: Boolean(lyricsBox),
+            lyricsTitle: lyricsToggleEl ? (editableRichTextToNamumark(lyricsToggleEl) || "[ View lyrics ]") : "[ View lyrics ]",
             lyrics: lyricsEl ? editableRichTextToNamumark(lyricsEl) : ""
           };
           out.push(`{{{#!track_card\n${JSON.stringify(trackPayload, null, 2)}\n}}}`);
+        } else if (imageFrameBox) {
+          const mediaWrap = imageFrameBox.querySelector(".image-frame-media-wrap");
+          const imgEl = imageFrameBox.querySelector(".image-frame-img");
+          const capEl = imageFrameBox.querySelector(".image-frame-caption");
+          const imgUrl = imgEl ? imgEl.getAttribute("src") : (mediaWrap?.dataset.imgUrl || "");
+          const imagePayload = {
+            imageUrl: imgUrl || "",
+            sizeMode: imageFrameBox.dataset.sizeMode === "fit" ? "fit" : "original",
+            showCaption: Boolean(capEl),
+            caption: capEl ? editableRichTextToNamumark(capEl) : "Image Caption",
+            accent: imageFrameBox.style.getPropertyValue("--imgframe-accent").trim() || "#8ecae6",
+            textColor: imageFrameBox.style.getPropertyValue("--imgframe-text").trim() || "#ffffff"
+          };
+          out.push(`{{{#!image_frame\n${JSON.stringify(imagePayload, null, 2)}\n}}}`);
         } else if (tok && tok !== "idol_nav" && tok !== "idol_infobox") {
           out.push(`{{{#!${tok}}}}`);
         }
@@ -1671,6 +1691,7 @@
             <button type="button" class="btn-xs" id="addMemberGridBtn">+ Member Grid</button>
             <button type="button" class="btn-xs" id="addLogoFrameBtn">+ Logo Frame</button>
             <button type="button" class="btn-xs" id="addYouTubeTrackBtn">+ YouTube Track</button>
+            <button type="button" class="btn-xs" id="addImageFrameBtn">+ Image Frame</button>
             ${!infoboxHtml ? `<button type="button" class="btn-xs" id="addInfoboxBtn">+ Idol Infobox</button>` : ""}
             <button type="button" class="btn-xs" id="newIdolPromptBtn">✨ New Idol Group</button>
             <button type="button" class="btn-xs" id="switchToSourceBtn">📝 Source Editor</button>
@@ -1718,6 +1739,7 @@
       <input type="file" id="teamLogoFileInput" accept="image/*" style="display:none;" />
       <input type="file" id="memberGridPhotoInput" accept="image/*" style="display:none;" />
       <input type="file" id="logoShowcaseFileInput" accept="image/*" style="display:none;" />
+      <input type="file" id="imageFrameFileInput" accept="image/*" style="display:none;" />
     `;
 
     bindDocHeaderEvents(title, doc);
@@ -1897,6 +1919,31 @@
           if (box) activateTrackCardEditor(box, main);
           wrap.scrollIntoView({ behavior: "smooth", block: "center" });
           box?.querySelector(".track-card-yt-input")?.focus();
+        }
+      };
+    }
+
+    const addImgFrameBtn = document.getElementById("addImageFrameBtn");
+    if (addImgFrameBtn) {
+      addImgFrameBtn.onclick = () => {
+        const imagePayload = {
+          imageUrl: "",
+          sizeMode: "original",
+          showCaption: false,
+          caption: "Image Caption",
+          accent: "#8ecae6",
+          textColor: "#ffffff"
+        };
+        const wrap = document.createElement("div");
+        wrap.className = "custom-block-wrap";
+        wrap.dataset.customToken = "image_frame";
+        wrap.innerHTML = renderImageFrame(imagePayload, state.docs);
+        const targetContainer = resolveInsertTargetContainer(/discography|album|contents|gallery|track|image|photo|media|음반/i);
+        if (targetContainer) {
+          targetContainer.appendChild(wrap);
+          const box = wrap.querySelector(".image-frame-box");
+          if (box) activateImageFrameEditor(box, main);
+          wrap.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       };
     }
@@ -2881,12 +2928,15 @@
       activateMemberGridEditor(gridBox, main);
     });
 
-    // Logo Showcase & Track Card frames editing
+    // Logo Showcase, Track Card & Original Image Frame editing
     main.querySelectorAll(".logo-showcase-box").forEach((logoBox) => {
       activateLogoShowcaseEditor(logoBox, main);
     });
     main.querySelectorAll(".track-card-box").forEach((trackBox) => {
       activateTrackCardEditor(trackBox, main);
+    });
+    main.querySelectorAll(".image-frame-box").forEach((frameBox) => {
+      activateImageFrameEditor(frameBox, main);
     });
 
     // Sections & Body editing + TOC Sync
@@ -3550,7 +3600,8 @@
             <input type="color" class="track-accent-input" value="${escapeHtml(accentVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
             <span>Text:</span>
             <input type="color" class="track-text-input" value="${escapeHtml(textVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
-            <button type="button" class="btn-xs track-delete-frame-btn" style="margin-left:auto;color:#d9534f;">Delete Frame</button>
+            <button type="button" class="btn-xs track-toggle-lyrics-btn" style="margin-left:auto;">${trackBox.querySelector(".track-card-lyrics-box") ? "Remove Lyrics Frame" : "+ Lyrics Frame"}</button>
+            <button type="button" class="btn-xs track-delete-frame-btn" style="color:#d9534f;">Delete Frame</button>
           </div>
         </div>
       `);
@@ -3650,15 +3701,242 @@
       descEl.dataset.placeholder = "Enter track description...";
     }
 
-    const lyricsBody = trackBox.querySelector(".track-card-lyrics-body");
-    if (lyricsBody) {
-      lyricsBody.classList.add("open");
-      if (lyricsBody.textContent.trim() === "No lyrics entered yet." && lyricsBody.querySelector("span")) {
-        lyricsBody.innerHTML = "";
+    const syncLyricsToggleBtn = () => {
+      const btn = trackBox.querySelector(".track-toggle-lyrics-btn");
+      if (!btn) return;
+      btn.textContent = trackBox.querySelector(".track-card-lyrics-box") ? "Remove Lyrics Frame" : "+ Lyrics Frame";
+    };
+
+    const activateLyricsSubFrame = (lyricsBox) => {
+      if (!lyricsBox) return;
+      if (!lyricsBox.querySelector(".track-card-lyrics-edit-bar")) {
+        lyricsBox.insertAdjacentHTML("afterbegin", `
+          <div class="track-card-lyrics-edit-bar" contenteditable="false">
+            <span class="track-card-lyrics-badge">Lyrics Frame (Editable Header &amp; Body)</span>
+            <button type="button" class="btn-xs track-lyrics-del-btn" title="Delete Lyrics Frame">Delete Lyrics Frame</button>
+          </div>
+        `);
       }
-      lyricsBody.setAttribute("contenteditable", "true");
-      lyricsBody.dataset.placeholder = "Write song lyrics here... (Tip: highlight lines and use Text Color above to color member parts)";
+      const delLyricsBtn = lyricsBox.querySelector(".track-lyrics-del-btn");
+      if (delLyricsBtn) {
+        delLyricsBtn.onclick = () => {
+          lyricsBox.remove();
+          syncLyricsToggleBtn();
+        };
+      }
+      const toggleEl = lyricsBox.querySelector(".track-card-lyrics-toggle");
+      if (toggleEl) {
+        toggleEl.setAttribute("contenteditable", "true");
+        toggleEl.dataset.placeholder = "[ View lyrics ]";
+      }
+      const lyricsBody = lyricsBox.querySelector(".track-card-lyrics-body");
+      if (lyricsBody) {
+        lyricsBody.classList.add("open");
+        if (lyricsBody.textContent.trim() === "No lyrics entered yet." && lyricsBody.querySelector("span")) {
+          lyricsBody.innerHTML = "";
+        }
+        lyricsBody.setAttribute("contenteditable", "true");
+        lyricsBody.dataset.placeholder = "Write song lyrics here... (Tip: highlight lines and use Text Color above to color member parts)";
+      }
+    };
+
+    const existingLyricsBox = trackBox.querySelector(".track-card-lyrics-box");
+    if (existingLyricsBox) activateLyricsSubFrame(existingLyricsBox);
+
+    const toggleLyricsBtn = trackBox.querySelector(".track-toggle-lyrics-btn");
+    if (toggleLyricsBtn) {
+      toggleLyricsBtn.onclick = () => {
+        const curBox = trackBox.querySelector(".track-card-lyrics-box");
+        if (curBox) {
+          curBox.remove();
+        } else {
+          const lyricsId = "lyrics_" + Math.random().toString(36).slice(2, 7);
+          const newLyricsBox = document.createElement("div");
+          newLyricsBox.className = "track-card-lyrics-box";
+          newLyricsBox.innerHTML = `
+            <div class="track-card-lyrics-toggle" data-fold-target="${lyricsId}">[ View lyrics ]</div>
+            <div class="track-card-lyrics-body open" id="${lyricsId}"></div>
+          `;
+          trackBox.appendChild(newLyricsBox);
+          activateLyricsSubFrame(newLyricsBox);
+          if (main) bindFootnoteEditControls(main);
+          newLyricsBox.querySelector(".track-card-lyrics-body")?.focus();
+        }
+        syncLyricsToggleBtn();
+      };
     }
+
+    if (main) bindFootnoteEditControls(main);
+  }
+
+  function setImageFramePhoto(frameBox, src) {
+    if (!frameBox) return;
+    const mediaWrap = frameBox.querySelector(".image-frame-media-wrap");
+    if (!mediaWrap) return;
+    const btnsEl = mediaWrap.querySelector(".image-frame-btns");
+    mediaWrap.dataset.imgUrl = src || "";
+    mediaWrap.querySelectorAll(".image-frame-img, .image-frame-placeholder").forEach((el) => el.remove());
+
+    if (src) {
+      const capEl = frameBox.querySelector(".image-frame-caption");
+      const img = document.createElement("img");
+      img.className = "image-frame-img";
+      img.src = src;
+      img.alt = (capEl?.textContent || "Wiki image").trim();
+      mediaWrap.prepend(img);
+    } else {
+      const ph = document.createElement("div");
+      ph.className = "image-frame-placeholder";
+      ph.textContent = "No Image (Upload or paste URL)";
+      mediaWrap.prepend(ph);
+    }
+    if (btnsEl) mediaWrap.appendChild(btnsEl);
+    const clearBtn = mediaWrap.querySelector(".imgframe-clear-btn");
+    if (clearBtn) clearBtn.style.display = src ? "inline-block" : "none";
+  }
+
+  function activateImageFrameEditor(frameBox, main) {
+    if (!frameBox) return;
+    const customWrap = frameBox.closest(".custom-block-wrap");
+    if (customWrap) customWrap.setAttribute("contenteditable", "false");
+    frameBox.classList.add("has-edit");
+
+    let initPayload = {};
+    try { initPayload = JSON.parse(frameBox.dataset.imageFrame || "{}"); } catch (_) {}
+
+    const accentVal = normalizeColorToHex(frameBox.style.getPropertyValue("--imgframe-accent") || initPayload.accent || "#8ecae6") || "#8ecae6";
+    const textVal = normalizeColorToHex(frameBox.style.getPropertyValue("--imgframe-text") || initPayload.textColor || "#ffffff") || "#ffffff";
+    const curSizeMode = frameBox.dataset.sizeMode === "fit" ? "fit" : "original";
+
+    const syncCapBtn = () => {
+      const btn = frameBox.querySelector(".imgframe-caption-toggle-btn");
+      if (btn) btn.textContent = frameBox.querySelector(".image-frame-caption") ? "Hide Caption" : "+ Caption";
+    };
+
+    const bindCaptionEditable = (capEl) => {
+      if (!capEl) return;
+      capEl.setAttribute("contenteditable", "true");
+      capEl.dataset.placeholder = "Image Caption";
+    };
+
+    if (!frameBox.querySelector(".image-frame-edit-bar")) {
+      frameBox.insertAdjacentHTML("afterbegin", `
+        <div class="image-frame-edit-bar" contenteditable="false">
+          <span style="font-weight:700;">Image Frame</span>
+          <button type="button" class="btn-xs imgframe-size-btn">${curSizeMode === "fit" ? "Size: Fit Width" : "Size: Original"}</button>
+          <button type="button" class="btn-xs imgframe-caption-toggle-btn">${frameBox.querySelector(".image-frame-caption") ? "Hide Caption" : "+ Caption"}</button>
+          <span>Border:</span>
+          <input type="color" class="imgframe-accent-input" value="${escapeHtml(accentVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+          <span>Caption Text:</span>
+          <input type="color" class="imgframe-text-input" value="${escapeHtml(textVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+          <button type="button" class="btn-xs image-frame-del-btn" style="margin-left:auto;">Delete Frame</button>
+        </div>
+      `);
+
+      const sizeBtn = frameBox.querySelector(".imgframe-size-btn");
+      sizeBtn.onclick = () => {
+        const nextMode = frameBox.dataset.sizeMode === "fit" ? "original" : "fit";
+        frameBox.dataset.sizeMode = nextMode;
+        frameBox.classList.toggle("is-fit-width", nextMode === "fit");
+        frameBox.classList.toggle("is-original-size", nextMode !== "fit");
+        sizeBtn.textContent = nextMode === "fit" ? "Size: Fit Width" : "Size: Original";
+      };
+
+      const capToggleBtn = frameBox.querySelector(".imgframe-caption-toggle-btn");
+      capToggleBtn.onclick = () => {
+        const curCap = frameBox.querySelector(".image-frame-caption");
+        if (curCap) {
+          curCap.remove();
+        } else {
+          const cap = document.createElement("div");
+          cap.className = "image-frame-caption";
+          cap.textContent = "Image Caption";
+          frameBox.appendChild(cap);
+          bindCaptionEditable(cap);
+          if (main) bindFootnoteEditControls(main);
+          cap.focus();
+        }
+        syncCapBtn();
+      };
+
+      frameBox.querySelector(".imgframe-accent-input").oninput = (e) => {
+        frameBox.style.setProperty("--imgframe-accent", e.target.value);
+      };
+      frameBox.querySelector(".imgframe-text-input").oninput = (e) => {
+        frameBox.style.setProperty("--imgframe-text", e.target.value);
+      };
+      frameBox.querySelector(".image-frame-del-btn").onclick = () => {
+        (customWrap || frameBox).remove();
+      };
+    }
+
+    const mediaWrap = frameBox.querySelector(".image-frame-media-wrap");
+    if (mediaWrap && !mediaWrap.querySelector(".image-frame-btns")) {
+      const hasImg = Boolean(mediaWrap.querySelector(".image-frame-img"));
+      mediaWrap.insertAdjacentHTML("beforeend", `
+        <div class="image-frame-btns" contenteditable="false">
+          <button type="button" class="btn-xs imgframe-upload-btn" title="Upload original image">📷</button>
+          <button type="button" class="btn-xs imgframe-url-btn" title="Paste image URL">🔗</button>
+          <button type="button" class="btn-xs imgframe-clear-btn" title="Clear image" style="display:${hasImg ? "inline-block" : "none"};">×</button>
+        </div>
+      `);
+
+      const handleImgFrameUpload = async (file) => {
+        if (!file || !file.type.startsWith("image/")) return;
+        const btn = mediaWrap.querySelector(".imgframe-upload-btn");
+        const phEl = mediaWrap.querySelector(".image-frame-placeholder");
+        try {
+          const secureUrl = await uploadImageToCloudinary(file, { button: btn, statusEl: phEl });
+          setImageFramePhoto(frameBox, secureUrl);
+        } catch (_) {}
+      };
+
+      const openImgUpload = () => {
+        const input = document.getElementById("imageFrameFileInput");
+        if (!input) return;
+        input.onchange = (e) => {
+          const file = e.target.files?.[0];
+          input.value = "";
+          if (file) handleImgFrameUpload(file);
+        };
+        input.click();
+      };
+
+      mediaWrap.onclick = (e) => {
+        if (e.target.closest("button")) return;
+        openImgUpload();
+      };
+      mediaWrap.ondragover = (e) => {
+        e.preventDefault();
+        mediaWrap.classList.add("is-dragover");
+      };
+      mediaWrap.ondragleave = () => mediaWrap.classList.remove("is-dragover");
+      mediaWrap.ondrop = (e) => {
+        e.preventDefault();
+        mediaWrap.classList.remove("is-dragover");
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handleImgFrameUpload(file);
+      };
+
+      mediaWrap.querySelector(".imgframe-upload-btn").onclick = (e) => {
+        e.stopPropagation();
+        openImgUpload();
+      };
+      mediaWrap.querySelector(".imgframe-url-btn").onclick = (e) => {
+        e.stopPropagation();
+        const cur = mediaWrap.dataset.imgUrl || "";
+        const val = prompt("Enter image URL:", cur);
+        if (val === null) return;
+        setImageFramePhoto(frameBox, val.trim());
+      };
+      mediaWrap.querySelector(".imgframe-clear-btn").onclick = (e) => {
+        e.stopPropagation();
+        setImageFramePhoto(frameBox, "");
+      };
+    }
+
+    const capEl = frameBox.querySelector(".image-frame-caption");
+    if (capEl) bindCaptionEditable(capEl);
 
     if (main) bindFootnoteEditControls(main);
   }
@@ -4569,7 +4847,7 @@
       const text = getLatestRev(doc).content;
       if (title.toLowerCase().includes(q.toLowerCase()) || text.toLowerCase().includes(q.toLowerCase())) {
         const snippet = text
-          .replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid|logo_showcase|track_card)\r?\n[\s\S]*?\r?\n\}\}\}/g, "")
+          .replace(/\{\{\{#!(idol_nav|idol_infobox|member_grid|logo_showcase|track_card|image_frame)\r?\n[\s\S]*?\r?\n\}\}\}/g, "")
           .replace(/\{\{\{#![^\}]+\}\}\}/g, "")
           .replace(/\[\[(?:Category|분류):[^\]]+\]\]/gi, "")
           .trim()
@@ -5073,6 +5351,7 @@
 
     const foldTrig = e.target.closest("[data-fold-target]");
     if (foldTrig) {
+      if (isPageEditMode && foldTrig.isContentEditable) return;
       const target = document.getElementById(foldTrig.dataset.foldTarget);
       if (target) target.classList.toggle("open");
       return;
