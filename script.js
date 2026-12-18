@@ -38,6 +38,10 @@
   const ADMIN_SESSION_KEY = "badawiki_admin_auth_v1";
   const STARRED_KEY = "badawiki_starred_v1";
   const RTDB_ROOT = "badawiki";
+  const CLOUDINARY_CLOUD_NAME = "jjhablmd";
+  const CLOUDINARY_UPLOAD_PRESET = "badawiki_upload";
+  const CLOUDINARY_UPLOAD_URL = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+  const MAX_RTDB_REVISIONS = 3;
 
   let rtdb = null;
   try {
@@ -223,13 +227,24 @@
     }
   }
 
+  function pruneRevisionsForRtdb(rawRevisions) {
+    const list = toArray(rawRevisions).filter(Boolean);
+    if (list.length <= 1) return list;
+    const latestIdx = list.length - 1;
+    const filtered = list.filter((rev, idx) => {
+      if (idx === latestIdx) return true;
+      return !/data:image\//i.test(String(rev?.content || ""));
+    });
+    return filtered.slice(-MAX_RTDB_REVISIONS);
+  }
+
   function serializeDocForRtdb(doc) {
     const out = {
       title: doc.title,
       acl: doc.acl || "all",
       stars: Number(doc.stars || 0),
       updatedAt: doc.updatedAt || nowStr(),
-      revisions: toArray(doc.revisions)
+      revisions: pruneRevisionsForRtdb(doc.revisions)
     };
     if (doc.titleColor) out.titleColor = doc.titleColor;
     return out;
@@ -264,10 +279,15 @@
 
   async function saveDocToRtdb(doc, oldTitle = null) {
     if (!rtdb) throw new Error("Firebase Realtime Database is not connected.");
-    const payload = serializeDocForRtdb(doc);
-    await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(doc.title)}`).set(payload);
-    if (oldTitle && oldTitle !== doc.title) {
-      await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(oldTitle)}`).remove();
+    try {
+      const payload = serializeDocForRtdb(doc);
+      await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(doc.title)}`).set(payload);
+      if (oldTitle && oldTitle !== doc.title) {
+        await rtdb.ref(`${RTDB_ROOT}/docs/${docKey(oldTitle)}`).remove();
+      }
+    } catch (err) {
+      console.error("saveDocToRtdb error:", err);
+      throw err;
     }
   }
 
@@ -2463,67 +2483,76 @@
     }
   }
 
-  function readLogoFileAsDataUrl(file, callback) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawUrl = String(reader.result || "");
-      if (file.type === "image/gif" || file.type === "image/svg+xml" || file.size <= 100 * 1024) {
-        callback(rawUrl);
-        return;
+  async function uploadImageToCloudinary(file, uiOpts = {}) {
+    if (!file || !file.type.startsWith("image/")) {
+      throw new Error("Only image files can be uploaded.");
+    }
+    const { button = null, statusEl = null } = uiOpts;
+    const origBtnText = button ? button.textContent : "";
+    const origBtnDisabled = button ? button.disabled : false;
+    const origStatusText = statusEl ? statusEl.textContent : "";
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Uploading...";
+    }
+    if (statusEl) {
+      statusEl.textContent = "Uploading...";
+    }
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+      const response = await fetch(CLOUDINARY_UPLOAD_URL, {
+        method: "POST",
+        body: formData
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data || !data.secure_url) {
+        const errMsg = data?.error?.message || `Upload failed (HTTP ${response.status})`;
+        throw new Error(errMsg);
       }
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 240;
-        let w = img.naturalWidth || img.width;
-        let h = img.naturalHeight || img.height;
-        if (!w || !h) {
-          callback(rawUrl);
-          return;
-        }
-        if (w > maxSide || h > maxSide) {
-          const ratio = Math.min(maxSide / w, maxSide / h);
-          w = Math.round(w * ratio);
-          h = Math.round(h * ratio);
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          callback(rawUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        const pngUrl = canvas.toDataURL("image/png");
-        callback(pngUrl && pngUrl.length < rawUrl.length ? pngUrl : rawUrl);
-      };
-      img.onerror = () => callback(rawUrl);
-      img.src = rawUrl;
-    };
-    reader.readAsDataURL(file);
+      return data.secure_url;
+    } catch (err) {
+      const msg = err?.message || String(err);
+      alert(`Image upload failed: ${msg}`);
+      throw err;
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = origBtnDisabled;
+        button.textContent = origBtnText;
+      }
+      if (statusEl && statusEl.isConnected) {
+        statusEl.textContent = origStatusText;
+      }
+    }
   }
 
   function activateInlineEditors(main) {
     const titleEl = document.getElementById("editableDocTitle");
     if (titleEl) titleEl.setAttribute("contenteditable", "true");
 
-    const openLogoUploadFor = (target) => {
+    const openLogoUploadFor = (target, triggerBtn = null) => {
       const logoInput = document.getElementById("teamLogoFileInput");
       if (!logoInput) return;
-      logoInput.onchange = (e) => {
+      logoInput.onchange = async (e) => {
         const file = e.target.files?.[0];
         e.target.value = "";
         if (!file || !file.type.startsWith("image/")) return;
-        readLogoFileAsDataUrl(file, (dataUrl) => {
+        try {
+          const secureUrl = await uploadImageToCloudinary(file, { button: triggerBtn });
           if (target === "nav") {
-            pendingEditNavLogoUrl = dataUrl;
-            if (!pendingEditInfoboxLogoUrl) pendingEditInfoboxLogoUrl = dataUrl;
+            pendingEditNavLogoUrl = secureUrl;
+            if (!pendingEditInfoboxLogoUrl) pendingEditInfoboxLogoUrl = secureUrl;
           } else {
-            pendingEditInfoboxLogoUrl = dataUrl;
-            if (!pendingEditNavLogoUrl) pendingEditNavLogoUrl = dataUrl;
+            pendingEditInfoboxLogoUrl = secureUrl;
+            if (!pendingEditNavLogoUrl) pendingEditNavLogoUrl = secureUrl;
           }
           syncTeamLogosInEditView(main);
-        });
+        } catch (_) {}
       };
       logoInput.click();
     };
@@ -2582,7 +2611,7 @@
         document.getElementById("navTextColorInput").oninput = (e) => {
           navbox.style.setProperty("--nav-text", e.target.value);
         };
-        document.getElementById("uploadNavLogoBtn").onclick = () => openLogoUploadFor("nav");
+        document.getElementById("uploadNavLogoBtn").onclick = () => openLogoUploadFor("nav", document.getElementById("uploadNavLogoBtn"));
         document.getElementById("urlNavLogoBtn").onclick = () => promptLogoUrlFor("nav");
         document.getElementById("clearNavLogoBtn").onclick = () => {
           pendingEditNavLogoUrl = "";
@@ -2675,7 +2704,7 @@
         document.getElementById("infoboxTextColorInput").oninput = (e) => {
           infobox.style.setProperty("--box-text", e.target.value);
         };
-        document.getElementById("uploadInfoboxLogoBtn").onclick = () => openLogoUploadFor("infobox");
+        document.getElementById("uploadInfoboxLogoBtn").onclick = () => openLogoUploadFor("infobox", document.getElementById("uploadInfoboxLogoBtn"));
         document.getElementById("urlInfoboxLogoBtn").onclick = () => promptLogoUrlFor("infobox");
         document.getElementById("clearInfoboxLogoBtn").onclick = () => {
           pendingEditInfoboxLogoUrl = "";
@@ -2705,12 +2734,15 @@
           </div>
         `);
 
-        const handlePhotoFile = (file) => {
+        const handlePhotoFile = async (file) => {
           if (!file || !file.type.startsWith("image/")) return;
-          readImageFileAsDataUrl(file, (dataUrl) => {
-            pendingEditImageUrl = dataUrl;
+          const uploadBtn = document.getElementById("uploadPhotoFileBtn");
+          const hintEl = infobox.querySelector(".infobox-photo-drop-hint");
+          try {
+            const secureUrl = await uploadImageToCloudinary(file, { button: uploadBtn, statusEl: hintEl });
+            pendingEditImageUrl = secureUrl;
             refreshInfoboxPhotoPreview(infobox, infoPayload);
-          });
+          } catch (_) {}
         };
 
         const urlBox = document.getElementById("photoUrlInlineBox");
@@ -2958,14 +2990,23 @@
         </div>
       `);
 
+      const handleMemberPhotoUpload = async (file) => {
+        if (!file || !file.type.startsWith("image/")) return;
+        const btn = photoWrap.querySelector(".mgrid-photo-upload-btn");
+        const phSpan = photoWrap.querySelector(".member-grid-photo-placeholder span");
+        try {
+          const secureUrl = await uploadImageToCloudinary(file, { button: btn, statusEl: phSpan });
+          setMemberCardPhoto(card, secureUrl);
+        } catch (_) {}
+      };
+
       const openFileUpload = () => {
         const input = document.getElementById("memberGridPhotoInput");
         if (!input) return;
         input.onchange = (e) => {
           const file = e.target.files?.[0];
           input.value = "";
-          if (!file || !file.type.startsWith("image/")) return;
-          readImageFileAsDataUrl(file, (dataUrl) => setMemberCardPhoto(card, dataUrl));
+          if (file) handleMemberPhotoUpload(file);
         };
         input.click();
       };
@@ -2983,9 +3024,7 @@
         e.preventDefault();
         photoWrap.classList.remove("is-dragover");
         const file = e.dataTransfer?.files?.[0];
-        if (file && file.type.startsWith("image/")) {
-          readImageFileAsDataUrl(file, (dataUrl) => setMemberCardPhoto(card, dataUrl));
-        }
+        if (file) handleMemberPhotoUpload(file);
       };
 
       photoWrap.querySelector(".mgrid-photo-upload-btn").onclick = (e) => {
@@ -3144,14 +3183,23 @@
         </div>
       `);
 
+      const handleLogoCellUpload = async (file) => {
+        if (!file || !file.type.startsWith("image/")) return;
+        const btn = mediaWrap.querySelector(".logo-media-upload-btn");
+        const phEl = mediaWrap.querySelector(".logo-media-placeholder");
+        try {
+          const secureUrl = await uploadImageToCloudinary(file, { button: btn, statusEl: phEl });
+          setLogoCellImage(cell, secureUrl);
+        } catch (_) {}
+      };
+
       const openUpload = () => {
         const input = document.getElementById("logoShowcaseFileInput");
         if (!input) return;
         input.onchange = (e) => {
           const file = e.target.files?.[0];
           input.value = "";
-          if (!file || !file.type.startsWith("image/")) return;
-          readImageFileAsDataUrl(file, (dataUrl) => setLogoCellImage(cell, dataUrl));
+          if (file) handleLogoCellUpload(file);
         };
         input.click();
       };
@@ -3169,9 +3217,7 @@
         e.preventDefault();
         mediaWrap.classList.remove("is-dragover");
         const file = e.dataTransfer?.files?.[0];
-        if (file && file.type.startsWith("image/")) {
-          readImageFileAsDataUrl(file, (dataUrl) => setLogoCellImage(cell, dataUrl));
-        }
+        if (file) handleLogoCellUpload(file);
       };
 
       mediaWrap.querySelector(".logo-media-upload-btn").onclick = (e) => {
@@ -3522,46 +3568,6 @@
     if (main) bindFootnoteEditControls(main);
   }
 
-  function readImageFileAsDataUrl(file, callback) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const rawUrl = String(reader.result || "");
-      if (file.type === "image/gif" || file.type === "image/svg+xml" || file.size <= 180 * 1024) {
-        callback(rawUrl);
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 1000;
-        let w = img.naturalWidth || img.width;
-        let h = img.naturalHeight || img.height;
-        if (!w || !h) {
-          callback(rawUrl);
-          return;
-        }
-        if (w > maxSide || h > maxSide) {
-          const ratio = Math.min(maxSide / w, maxSide / h);
-          w = Math.round(w * ratio);
-          h = Math.round(h * ratio);
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          callback(rawUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        const compressed = canvas.toDataURL("image/webp", 0.86);
-        callback(compressed && compressed.length < rawUrl.length ? compressed : rawUrl);
-      };
-      img.onerror = () => callback(rawUrl);
-      img.src = rawUrl;
-    };
-    reader.readAsDataURL(file);
-  }
-
   function syncPhotoMetaFromDom(infobox) {
     if (!pendingEditPhotoMeta || !infobox) return;
     const grpEl = infobox.querySelector("#editablePhotoGroupLabel");
@@ -3648,15 +3654,18 @@
     newStage.ondragleave = () => {
       newStage.classList.remove("is-dragover");
     };
-    newStage.ondrop = (e) => {
+    newStage.ondrop = async (e) => {
       e.preventDefault();
       newStage.classList.remove("is-dragover");
       const file = e.dataTransfer?.files?.[0];
       if (file && file.type.startsWith("image/")) {
-        readImageFileAsDataUrl(file, (dataUrl) => {
-          pendingEditImageUrl = dataUrl;
+        const uploadBtn = photoWrap.querySelector("#uploadPhotoFileBtn");
+        const hintEl = newStage.querySelector(".infobox-photo-drop-hint");
+        try {
+          const secureUrl = await uploadImageToCloudinary(file, { button: uploadBtn, statusEl: hintEl });
+          pendingEditImageUrl = secureUrl;
           refreshInfoboxPhotoPreview(infobox, infoPayload);
-        });
+        } catch (_) {}
       }
     };
 
@@ -3866,7 +3875,7 @@
           title: newTitle,
           titleColor: docTitleColor,
           updatedAt: ts,
-          revisions: [
+          revisions: pruneRevisionsForRtdb([
             ...doc.revisions,
             {
               rev: getLatestRev(doc).rev + 1,
@@ -3878,7 +3887,7 @@
               actionType: "edit",
               createdAt: ts
             }
-          ]
+          ])
         };
       } else if (!state.docs[newTitle]) {
         targetDoc = {
@@ -3906,7 +3915,7 @@
           ...state.docs[newTitle],
           titleColor: docTitleColor,
           updatedAt: ts,
-          revisions: [
+          revisions: pruneRevisionsForRtdb([
             ...state.docs[newTitle].revisions,
             {
               rev: prev.rev + 1,
@@ -3918,7 +3927,7 @@
               actionType: "edit",
               createdAt: ts
             }
-          ]
+          ])
         };
       }
 
@@ -3937,11 +3946,12 @@
         showToast("Saved!");
       } catch (err) {
         console.error("Realtime Database save failed:", err);
+        openModal("Save Failed", `An error occurred while saving to Firebase Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+      } finally {
         if (saveBtn) {
           saveBtn.disabled = false;
           saveBtn.textContent = "💾 Save All";
         }
-        openModal("Save Failed", `An error occurred while saving to Firebase Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
       }
     });
   }
@@ -4077,7 +4087,7 @@
           targetDoc = {
             ...state.docs[title],
             updatedAt: ts,
-            revisions: [
+            revisions: pruneRevisionsForRtdb([
               ...state.docs[title].revisions,
               {
                 rev: prev.rev + 1,
@@ -4089,7 +4099,7 @@
                 actionType: "edit",
                 createdAt: ts
               }
-            ]
+            ])
           };
         }
         try {
@@ -4101,11 +4111,12 @@
           showToast("Saved!");
         } catch (err) {
           console.error("Realtime Database save failed:", err);
+          openModal("Save Failed", `An error occurred while saving to Firebase Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
+        } finally {
           if (saveBtn) {
             saveBtn.disabled = false;
             saveBtn.textContent = "Save";
           }
-          openModal("Save Failed", `An error occurred while saving to Firebase Realtime Database.<br><code style="font-size:12px;">${escapeHtml(err?.message || String(err))}</code>`);
         }
       });
     };
@@ -4222,7 +4233,7 @@
           const nextDoc = {
             ...doc,
             updatedAt: ts,
-            revisions: [
+            revisions: pruneRevisionsForRtdb([
               ...doc.revisions,
               {
                 rev: latest.rev + 1,
@@ -4234,7 +4245,7 @@
                 actionType: "revert",
                 createdAt: ts
               }
-            ]
+            ])
           };
           try {
             await saveDocToRtdb(nextDoc);

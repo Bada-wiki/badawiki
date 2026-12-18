@@ -1611,6 +1611,14 @@ html[data-theme="black"] .edit-inline-add-btn {
   background: var(--bg-subtle);
   border-top: 1px solid var(--border-light);
 }
+.infobox-photo-edit-bar button:disabled,
+.member-grid-photo-btns button:disabled,
+.logo-media-btns button:disabled,
+.header-edit-controls button:disabled,
+.full-edit-controls button:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
 .infobox-photo-stage {
   position: relative;
   cursor: pointer;

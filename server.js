@@ -31,7 +31,8 @@ const BASE_HEADERS = {
   "Pragma": "no-cache",
   "Expires": "0",
   "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "strict-origin-when-cross-origin"
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Access-Control-Allow-Origin": "*"
 };
 
 const server = http.createServer((req, res) => {

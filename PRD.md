@@ -68,7 +68,10 @@
 
 ### F3. Full-Page Inline Edit Mode & Source Editor
 - **Inline Edit Mode (`?view=edit`):**
-  - Directly edit document title, categories, navbox, infobox (logo, colors, photo crop/upload/drag-drop/paste/URL, draggable profile rows), TOC (drag-to-reorder, promote/demote heading depth, add/delete sections), **Member Intro Card Grid** (group title, accent/text colors, drag-to-reorder cards, card photo upload/URL/clear, name, birthdate, live flag code editor, add/remove cards), body text, **live `{text}[n]` footnotes & bottom footnote editor**, site chrome/sidebar trending keywords, and text/link colors
+  - Directly edit document title, categories, navbox, infobox (logo, colors, photo crop/URL/Cloudinary upload/drag-drop/paste, draggable profile rows), TOC (drag-to-reorder, promote/demote heading depth, add/delete sections), **Member Intro Card Grid** (group title, accent/text colors, drag-to-reorder cards, Cloudinary card photo upload/URL/clear, name, birthdate, live flag code editor, add/remove cards), **Logo Showcase & YouTube Track Frames**, body text, **live `{text}[n]` footnotes & bottom footnote editor**, site chrome/sidebar trending keywords, and text/link colors
+- **Cloudinary Original-Quality Image Hosting:**
+  - All `📷` / file / drag-and-drop / paste image uploads (`uploadImageToCloudinary`) POST `FormData(file, upload_preset)` to the Cloudinary Unsigned Upload API (`https://api.cloudinary.com/v1_1/jjhablmd/image/upload`, preset `badawiki_upload`)
+  - Shows `"Uploading..."` on active upload controls, stores only the returned `secure_url` in document JSON/markup, alerts on upload error, and restores button state in `finally`
 - **Source Editor (`?view=source`):** Markup toolbar, live preview tab (including infobox, member grid, and footnotes), edit summary
 - **ACL Protection:** Restricts editing on protected pages (`Badawiki:Main`, `Badawiki:Policy`) unless ACL is unlocked via `⋮`
 
@@ -80,7 +83,8 @@
 - Loads Firebase Compat SDK (`10.14.1`) in [index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html) and connects in [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js) to `https://badawiki-2bc38-default-rtdb.firebaseio.com/`
 - Root structure (`badawiki/meta`, `badawiki/docs/<docKey>`, `badawiki/discussions/<docKey>`)
 - Auto-seeds English sample documents from [data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js) when Realtime Database is uninitialized
-- Persists changes immediately and displays **`"Saved!"`** toast on completion
+- Persists changes immediately with `try / catch / finally` save-button recovery (prevents stuck `"Saving..."` state) and displays **`"Saved!"`** toast on completion
+- `pruneRevisionsForRtdb` drops historical revisions containing legacy `data:image/...` Base64 payloads and caps stored `revisions` to the 3 most recent entries to prevent Firebase `"Write too large"` errors
 
 ### F6. History, Diff, Discuss & Special Pages
 - Revision history, byte delta, Raw/Blame/Revert, inline & side-by-side LCS line diff
@@ -95,6 +99,6 @@
 | [index.html](file:///c:/Users/이형출/Desktop/바다위키/index.html) | English SPA shell, navigation bar, sidebar, popover, modals, toast, Firebase SDK scripts |
 | [style.css](file:///c:/Users/이형출/Desktop/바다위키/style.css) | `espejo` Light/Dark/Black themes, infobox/navbox/member-grid/footnote styles, inline editing styles |
 | [data.js](file:///c:/Users/이형출/Desktop/바다위키/data.js) | English seed data (IVE, aespa, LE SSERAFIM, NewJeans, members), SVG flag/portrait/grid/infobox renderers |
-| [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js) | Firebase Realtime Database sync, admin auth (`0808`), Namumark/footnote parser & serializer, inline/source editors |
+| [script.js](file:///c:/Users/이형출/Desktop/바다위키/script.js) | Firebase Realtime Database sync, Cloudinary upload (`jjhablmd`/`badawiki_upload`), revision pruning, admin auth (`0808`), Namumark/footnote parser & serializer, inline/source editors |
 | [server.js](file:///c:/Users/이형출/Desktop/바다위키/server.js) | Local Node.js static HTTP server (`127.0.0.1:3000`, `no-store` headers) |
 | [PRD.md](file:///c:/Users/이형출/Desktop/바다위키/PRD.md) | Badawiki Product Requirements Document |
