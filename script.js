@@ -1055,8 +1055,18 @@
             const imgEl = cell.querySelector(".logo-media-img");
             const capEl = cell.querySelector(".logo-top-caption");
             const photoUrl = imgEl ? imgEl.getAttribute("src") : (cell.dataset.logoUrl || "");
-            const cap = capEl ? editableRichTextToNamumark(capEl) : "logo";
-            return { imageUrl: photoUrl || "", caption: cap || "logo" };
+            const cap = capEl ? editableRichTextToNamumark(capEl) : "";
+            const kind = cell.dataset.logoKind || (/symbol|심볼/i.test(cap) ? "symbol" : "logo");
+            const cellAccent = cell.style.getPropertyValue("--cell-accent").trim();
+            const cellText = cell.style.getPropertyValue("--cell-text").trim();
+            const itemObj = {
+              kind,
+              imageUrl: photoUrl || "",
+              caption: cap || (kind === "symbol" ? "symbol" : "logo")
+            };
+            if (cellAccent) itemObj.accent = cellAccent;
+            if (cellText) itemObj.textColor = cellText;
+            return itemObj;
           });
           const pastItems = [...logoBox.querySelectorAll(".past-logo-cell")].map((cell) => {
             const imgEl = cell.querySelector(".logo-media-img");
@@ -1068,13 +1078,18 @@
           const logoPayload = {
             accent: logoBox.style.getPropertyValue("--logo-accent").trim() || "#1d76bf",
             textColor: logoBox.style.getPropertyValue("--logo-text").trim() || "#ffffff",
-            showTop: Boolean(topBox),
+            showTop: Boolean(topBox) && topItems.length > 0,
             showPast: Boolean(pastBox),
             topItems,
             pastTitle: pastHeadTitleEl ? (editableRichTextToNamumark(pastHeadTitleEl) || "past logos") : "past logos",
             pastExpanded: Boolean(logoBox.dataset.pastExpanded === "1"),
             pastItems
           };
+          if (!topItems.length && !pastBox) {
+            const mc = document.getElementById("mainCard");
+            if (mc) mc.dataset.logoFrameDeleted = "1";
+            continue;
+          }
           out.push(`{{{#!logo_showcase\n${JSON.stringify(logoPayload, null, 2)}\n}}}`);
         } else if (trackBox) {
           const ytInput = trackBox.querySelector(".track-card-yt-input");
@@ -2603,6 +2618,7 @@
             <button type="button" class="btn-xs" id="uploadNavLogoBtn">🏷️ Logo</button>
             <button type="button" class="btn-xs" id="urlNavLogoBtn" title="Enter Logo URL">🔗</button>
             <button type="button" class="btn-xs" id="clearNavLogoBtn" style="display:${pendingEditNavLogoUrl ? "inline-block" : "none"};">Logo ×</button>
+            <button type="button" class="btn-xs" id="deleteNavboxFrameBtn" style="color:#d9534f;">Delete Frame</button>
           </div>
         `);
         document.getElementById("navAccentColorInput").oninput = (e) => {
@@ -2614,6 +2630,11 @@
         document.getElementById("uploadNavLogoBtn").onclick = () => openLogoUploadFor("nav", document.getElementById("uploadNavLogoBtn"));
         document.getElementById("urlNavLogoBtn").onclick = () => promptLogoUrlFor("nav");
         document.getElementById("clearNavLogoBtn").onclick = () => {
+          pendingEditNavLogoUrl = "";
+          syncTeamLogosInEditView(main);
+        };
+        document.getElementById("deleteNavboxFrameBtn").onclick = () => {
+          (navbox.closest(".custom-block-wrap") || navbox).remove();
           pendingEditNavLogoUrl = "";
           syncTeamLogosInEditView(main);
         };
@@ -2693,6 +2714,7 @@
             <button type="button" class="btn-xs" id="uploadInfoboxLogoBtn">🏷️ Logo</button>
             <button type="button" class="btn-xs" id="urlInfoboxLogoBtn" title="Enter Logo URL">🔗</button>
             <button type="button" class="btn-xs" id="clearInfoboxLogoBtn" style="display:${pendingEditInfoboxLogoUrl ? "inline-block" : "none"};">Logo ×</button>
+            <button type="button" class="btn-xs" id="deleteInfoboxFrameBtn" style="color:#d9534f;">Delete Frame</button>
           </div>
         `);
         document.getElementById("infoboxAccentColorInput").oninput = (e) => {
@@ -2708,6 +2730,13 @@
         document.getElementById("urlInfoboxLogoBtn").onclick = () => promptLogoUrlFor("infobox");
         document.getElementById("clearInfoboxLogoBtn").onclick = () => {
           pendingEditInfoboxLogoUrl = "";
+          syncTeamLogosInEditView(main);
+        };
+        document.getElementById("deleteInfoboxFrameBtn").onclick = () => {
+          infobox.remove();
+          pendingEditInfoboxLogoUrl = "";
+          pendingEditImageUrl = "";
+          pendingEditPhotoMeta = null;
           syncTeamLogosInEditView(main);
         };
       }
@@ -2879,9 +2908,17 @@
 
     // Fold blocks inside body
     main.querySelectorAll(".fold-block").forEach((fb) => {
+      const trig = fb.querySelector(".fold-trigger");
       const trigTitle = fb.querySelector(".fold-title-txt");
       const fContent = fb.querySelector(".fold-content");
       if (trigTitle) trigTitle.setAttribute("contenteditable", "true");
+      if (trig && !trig.querySelector(".fold-delete-btn")) {
+        trig.insertAdjacentHTML("beforeend", ` <button type="button" class="btn-xs fold-delete-btn" contenteditable="false" style="color:#d9534f;margin-left:8px;">Delete Frame</button>`);
+        trig.querySelector(".fold-delete-btn").onclick = (e) => {
+          e.stopPropagation();
+          fb.remove();
+        };
+      }
       if (fContent) {
         fContent.classList.add("open");
         fContent.setAttribute("contenteditable", "true");
@@ -3092,7 +3129,7 @@
           <input type="color" class="mgrid-accent-input" value="${escapeHtml(normalizeColorToHex(accentVal) || "#1d76bf")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
           <span>Text:</span>
           <input type="color" class="mgrid-text-input" value="${escapeHtml(normalizeColorToHex(textVal) || "#ffffff")}" style="width:24px;height:18px;border:1px solid #fff;padding:0;background:none;cursor:pointer;" />
-          <button type="button" class="btn-xs mgrid-delete-btn">Delete Grid</button>
+          <button type="button" class="btn-xs mgrid-delete-btn" style="color:#d9534f;">Delete Frame</button>
         </div>
       `);
       headEl.querySelector(".mgrid-accent-input").oninput = (e) => {
@@ -3147,10 +3184,12 @@
     const wrap = cell.querySelector(".logo-media-wrap");
     if (!wrap) return;
     const isPast = cell.classList.contains("past-logo-cell");
+    const isSymbol = !isPast && cell.dataset.logoKind === "symbol";
+    const emptyText = isPast ? "No Image" : (isSymbol ? "No Symbol Image" : "No Logo Image");
     const oldMedia = wrap.querySelector(".logo-media-img, .logo-media-placeholder");
     const html = url
-      ? `<img class="logo-media-img" src="${escapeHtml(url)}" alt="Logo" />`
-      : `<div class="logo-media-placeholder">${isPast ? "No Image" : "No Logo Image"}</div>`;
+      ? `<img class="logo-media-img" src="${escapeHtml(url)}" alt="${isSymbol ? "Symbol" : "Logo"}" />`
+      : `<div class="logo-media-placeholder">${emptyText}</div>`;
     if (oldMedia) oldMedia.outerHTML = html;
     else wrap.insertAdjacentHTML("afterbegin", html);
     const clrBtn = wrap.querySelector(".logo-media-clear-btn");
@@ -3162,14 +3201,65 @@
     cell.dataset.logoCellBound = "1";
     cell.setAttribute("draggable", "true");
 
+    const logoBox = cell.closest(".logo-showcase-box");
+    const kind = !isPast
+      ? (cell.dataset.logoKind || (/symbol|심볼/i.test(cell.querySelector(".logo-top-caption")?.textContent || "") ? "symbol" : "logo"))
+      : "past";
+    if (!isPast) cell.dataset.logoKind = kind;
+
     if (!cell.querySelector(".logo-cell-edit-bar")) {
+      const boxAccent = normalizeColorToHex(
+        cell.style.getPropertyValue("--cell-accent") || logoBox?.style.getPropertyValue("--logo-accent") || "#1d76bf"
+      ) || "#1d76bf";
+      const boxText = normalizeColorToHex(
+        cell.style.getPropertyValue("--cell-text") || logoBox?.style.getPropertyValue("--logo-text") || "#ffffff"
+      ) || "#ffffff";
+      const badgeHtml = !isPast
+        ? `<span class="logo-slot-badge${kind === "symbol" ? " is-symbol" : ""}">${kind === "symbol" ? "Symbol Frame" : "Logo Frame"}</span>`
+        : "";
+      const colorToolsHtml = !isPast
+        ? `<span class="logo-cell-color-tools" contenteditable="false">
+            <span>Bg:</span>
+            <input type="color" class="logo-cell-accent-input" value="${escapeHtml(boxAccent)}" title="Frame background & border color" style="width:20px;height:16px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+            <span>Text:</span>
+            <input type="color" class="logo-cell-text-input" value="${escapeHtml(boxText)}" title="Caption text color" style="width:20px;height:16px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
+          </span>`
+        : "";
+
+      const delBtnHtml = !isPast
+        ? `<button type="button" class="btn-xs logo-cell-del-btn" style="color:#d9534f;" title="Delete this ${kind === "symbol" ? "Symbol Frame" : "Logo Frame"}">Delete Frame</button>`
+        : `<button type="button" class="edit-chip-remove logo-cell-del-btn" title="Delete image">×</button>`;
+
       cell.insertAdjacentHTML("afterbegin", `
         <div class="logo-cell-edit-bar" contenteditable="false">
           <span class="drag-handle" title="Drag to reorder">⋮⋮</span>
-          <button type="button" class="edit-chip-remove logo-cell-del-btn" title="Delete cell">×</button>
+          ${badgeHtml}
+          ${colorToolsHtml}
+          ${delBtnHtml}
         </div>
       `);
-      cell.querySelector(".logo-cell-del-btn").onclick = () => cell.remove();
+      cell.querySelector(".logo-cell-del-btn").onclick = () => {
+        const parentTopBox = cell.closest(".logo-top-box");
+        const boxRoot = cell.closest(".logo-showcase-box");
+        const wrapRoot = boxRoot ? (boxRoot.closest(".custom-block-wrap") || boxRoot) : null;
+        cell.remove();
+        if (parentTopBox && parentTopBox.querySelectorAll(".logo-top-cell").length === 0) {
+          parentTopBox.remove();
+        }
+        if (boxRoot && boxRoot.querySelectorAll(".logo-top-cell, .past-logos-box").length === 0) {
+          const mainCard = document.getElementById("mainCard");
+          if (mainCard) mainCard.dataset.logoFrameDeleted = "1";
+          if (wrapRoot) wrapRoot.remove();
+        }
+      };
+      const cellAccIn = cell.querySelector(".logo-cell-accent-input");
+      if (cellAccIn) {
+        cellAccIn.oninput = (e) => cell.style.setProperty("--cell-accent", e.target.value);
+      }
+      const cellTxtIn = cell.querySelector(".logo-cell-text-input");
+      if (cellTxtIn) {
+        cellTxtIn.oninput = (e) => cell.style.setProperty("--cell-text", e.target.value);
+      }
     }
 
     const mediaWrap = cell.querySelector(".logo-media-wrap");
@@ -3280,18 +3370,18 @@
       logoBox.insertAdjacentHTML("afterbegin", `
         <div class="logo-showcase-toolbar" contenteditable="false">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <strong>Logo Frame</strong>
-            <span>Accent:</span>
+            <strong>Logo &amp; Symbol Frames</strong>
+            <span title="Default color for Past Logos and new frames">Past Accent:</span>
             <input type="color" class="logo-accent-input" value="${escapeHtml(accentVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
             <span>Text:</span>
             <input type="color" class="logo-text-input" value="${escapeHtml(textVal)}" style="width:24px;height:18px;border:1px solid var(--border-main);padding:0;background:none;cursor:pointer;" />
           </div>
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-            <button type="button" class="btn-xs logo-add-top-btn">+ Top Logo</button>
+            <button type="button" class="btn-xs logo-add-logo-btn">+ Logo Frame</button>
+            <button type="button" class="btn-xs logo-add-symbol-btn">+ Symbol Frame</button>
             <button type="button" class="btn-xs logo-add-past-btn">+ Past Logo</button>
-            <button type="button" class="btn-xs logo-toggle-top-btn">${logoBox.querySelector(".logo-top-box") ? "Hide Top" : "Show Top"}</button>
             <button type="button" class="btn-xs logo-toggle-past-btn">${logoBox.querySelector(".past-logos-box") ? "Hide Past" : "Show Past"}</button>
-            <button type="button" class="btn-xs logo-delete-frame-btn" style="color:#d9534f;">Delete Frame</button>
+            <button type="button" class="btn-xs logo-delete-frame-btn" style="color:#d9534f;">Delete All</button>
           </div>
         </div>
       `);
@@ -3337,21 +3427,26 @@
         return pastBox;
       };
 
-      logoBox.querySelector(".logo-add-top-btn").onclick = () => {
+      const addTopFrameCell = (kind) => {
         const topBox = ensureTopBox();
         const grid = topBox.querySelector(".logo-top-grid");
         const cell = document.createElement("div");
         cell.className = "logo-top-cell";
+        cell.dataset.logoKind = kind;
         cell.dataset.logoUrl = "";
+        const emptyText = kind === "symbol" ? "No Symbol Image" : "No Logo Image";
+        const defaultCap = kind === "symbol" ? "symbol" : "logo";
         cell.innerHTML = `
-          <div class="logo-media-wrap"><div class="logo-media-placeholder">No Logo Image</div></div>
-          <div class="logo-top-caption">caption</div>
+          <div class="logo-media-wrap"><div class="logo-media-placeholder">${emptyText}</div></div>
+          <div class="logo-top-caption">${defaultCap}</div>
         `;
         grid.appendChild(cell);
         activateLogoShowcaseCell(cell, false);
         enableDragReorder(grid, ".logo-top-cell", null, true);
-        logoBox.querySelector(".logo-toggle-top-btn").textContent = "Hide Top";
       };
+
+      logoBox.querySelector(".logo-add-logo-btn").onclick = () => addTopFrameCell("logo");
+      logoBox.querySelector(".logo-add-symbol-btn").onclick = () => addTopFrameCell("symbol");
 
       logoBox.querySelector(".logo-add-past-btn").onclick = () => {
         const pastBox = ensurePastBox();
@@ -3371,18 +3466,23 @@
         logoBox.querySelector(".logo-toggle-past-btn").textContent = "Hide Past";
       };
 
-      logoBox.querySelector(".logo-toggle-top-btn").onclick = (e) => {
-        const topBox = logoBox.querySelector(".logo-top-box");
-        if (topBox) {
-          topBox.remove();
-          e.target.textContent = "Show Top";
-        } else {
-          const tb = ensureTopBox();
-          const grid = tb.querySelector(".logo-top-grid");
-          if (!grid.children.length) {
-            logoBox.querySelector(".logo-add-top-btn").click();
-          }
-          e.target.textContent = "Hide Top";
+      const bindPastHeaderTitle = (pastBox) => {
+        const headEl = pastBox.querySelector(".past-logos-head");
+        const headTitle = pastBox.querySelector(".past-logos-head-title");
+        if (headTitle) headTitle.setAttribute("contenteditable", "true");
+        if (headEl && !headEl.querySelector(".past-logos-delete-btn")) {
+          headEl.insertAdjacentHTML("beforeend", ` <button type="button" class="btn-xs past-logos-delete-btn" contenteditable="false" style="color:#d9534f;margin-left:8px;">Delete Frame</button>`);
+          headEl.querySelector(".past-logos-delete-btn").onclick = (e) => {
+            e.stopPropagation();
+            pastBox.remove();
+            const togglePastBtn = logoBox.querySelector(".logo-toggle-past-btn");
+            if (togglePastBtn) togglePastBtn.textContent = "Show Past";
+            if (logoBox.querySelectorAll(".logo-top-cell, .past-logos-box").length === 0) {
+              const mainCard = document.getElementById("mainCard");
+              if (mainCard) mainCard.dataset.logoFrameDeleted = "1";
+              (customWrap || logoBox).remove();
+            }
+          };
         }
       };
 
@@ -3400,29 +3500,24 @@
           e.target.textContent = "Hide Past";
         }
       };
-    }
 
-    const bindPastHeaderTitle = (pastBox) => {
-      const headTitle = pastBox.querySelector(".past-logos-head-title");
-      if (headTitle) headTitle.setAttribute("contenteditable", "true");
-    };
+      const existingPastBox = logoBox.querySelector(".past-logos-box");
+      if (existingPastBox) {
+        bindPastHeaderTitle(existingPastBox);
+        const pastBody = existingPastBox.querySelector(".past-logos-body");
+        if (pastBody) pastBody.classList.add("open");
+        const pastGrid = existingPastBox.querySelector(".past-logos-grid");
+        if (pastGrid) {
+          pastGrid.querySelectorAll(".past-logo-cell").forEach((c) => activateLogoShowcaseCell(c, true));
+          enableDragReorder(pastGrid, ".past-logo-cell", null, true);
+        }
+      }
+    }
 
     const topGrid = logoBox.querySelector(".logo-top-grid");
     if (topGrid) {
       topGrid.querySelectorAll(".logo-top-cell").forEach((c) => activateLogoShowcaseCell(c, false));
       enableDragReorder(topGrid, ".logo-top-cell", null, true);
-    }
-
-    const pastBox = logoBox.querySelector(".past-logos-box");
-    if (pastBox) {
-      bindPastHeaderTitle(pastBox);
-      const pastBody = pastBox.querySelector(".past-logos-body");
-      if (pastBody) pastBody.classList.add("open");
-      const pastGrid = pastBox.querySelector(".past-logos-grid");
-      if (pastGrid) {
-        pastGrid.querySelectorAll(".past-logo-cell").forEach((c) => activateLogoShowcaseCell(c, true));
-        enableDragReorder(pastGrid, ".past-logo-cell", null, true);
-      }
     }
 
     if (main) bindFootnoteEditControls(main);
@@ -3848,7 +3943,7 @@
     if (mainCardEl && mainCardEl.dataset.mgridDeleted === "1" && !document.querySelector("#mainCard .member-grid-box")) {
       chunks.push("<!-- no_member_grid -->");
     }
-    if (mainCardEl && mainCardEl.dataset.logoFrameDeleted === "1" && !document.querySelector("#mainCard .logo-showcase-box")) {
+    if (mainCardEl && mainCardEl.dataset.logoFrameDeleted === "1" && !document.querySelector("#mainCard .logo-top-cell, #mainCard .past-logos-box")) {
       chunks.push("<!-- no_logo_showcase -->");
     }
     if (mainCardEl && mainCardEl.dataset.trackCardDeleted === "1" && !document.querySelector("#mainCard .track-card-box")) {

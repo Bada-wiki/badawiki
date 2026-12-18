@@ -413,14 +413,14 @@
   function renderLogoShowcase(payload, docsMap, fnCtx = null) {
     const accent = payload.accent || "#1d76bf";
     const textColor = payload.textColor || "#ffffff";
-    const showTop = payload.showTop !== false;
-    const showPast = payload.showPast !== false;
-    const topItems = Array.isArray(payload.topItems) && payload.topItems.length
+    const topItems = Array.isArray(payload.topItems)
       ? payload.topItems
       : [
-          { imageUrl: "", caption: "logo" },
-          { imageUrl: "", caption: "symbol" }
+          { kind: "logo", imageUrl: "", caption: "logo" },
+          { kind: "symbol", imageUrl: "", caption: "symbol" }
         ];
+    const showTop = payload.showTop !== false && topItems.length > 0;
+    const showPast = payload.showPast !== false;
     const pastItems = Array.isArray(payload.pastItems) ? payload.pastItems : [];
     const pastTitle = payload.pastTitle || "past logos";
     const pastExpanded = Boolean(payload.pastExpanded);
@@ -430,16 +430,22 @@
     const topHtml = showTop ? `
       <div class="logo-top-box">
         <div class="logo-top-grid">
-          ${topItems.map((item) => `
-            <div class="logo-top-cell" data-logo-url="${escapeHtml(item.imageUrl || "")}">
+          ${topItems.map((item) => {
+            const kind = item.kind || (/symbol|심볼/i.test(stripColorMarkup(item.caption || "")) ? "symbol" : "logo");
+            const cellStyle = `${item.accent ? `--cell-accent:${escapeHtml(item.accent)};` : ""}${item.textColor ? `--cell-text:${escapeHtml(item.textColor)};` : ""}`;
+            const defaultCap = kind === "symbol" ? "symbol" : "logo";
+            const placeholderLabel = kind === "symbol" ? "No Symbol Image" : "No Logo Image";
+            return `
+            <div class="logo-top-cell" data-logo-kind="${escapeHtml(kind)}" data-logo-url="${escapeHtml(item.imageUrl || "")}"${cellStyle ? ` style="${cellStyle}"` : ""}>
               <div class="logo-media-wrap">
                 ${item.imageUrl
-                  ? `<img class="logo-media-img" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(stripColorMarkup(item.caption || "Logo"))}" />`
-                  : `<div class="logo-media-placeholder">No Logo Image</div>`}
+                  ? `<img class="logo-media-img" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(stripColorMarkup(item.caption || defaultCap))}" />`
+                  : `<div class="logo-media-placeholder">${placeholderLabel}</div>`}
               </div>
-              <div class="logo-top-caption">${formatCellMarkup(item.caption || "logo", docsMap, fnCtx)}</div>
+              <div class="logo-top-caption">${formatCellMarkup(item.caption || defaultCap, docsMap, fnCtx)}</div>
             </div>
-          `).join("")}
+          `;
+          }).join("")}
         </div>
       </div>
     ` : "";
